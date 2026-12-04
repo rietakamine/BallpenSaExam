@@ -3,7 +3,7 @@ package com.rietakamine.ballpensaexam
 import android.app.Application
 import org.opencv.android.OpenCVLoader
 
-class BallpensaApp : Application() {
+class BallpenSaExam : Application() {
     lateinit var container: AppContainer
         private set
 

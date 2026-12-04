@@ -7,7 +7,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.rietakamine.ballpensaexam.AppContainer
-import com.rietakamine.ballpensaexam.BallpensaApp
+import com.rietakamine.ballpensaexam.BallpenSaExam
 import com.rietakamine.ballpensaexam.ui.analysis.ItemAnalysisViewModel
 import com.rietakamine.ballpensaexam.ui.exam.CreateExamViewModel
 import com.rietakamine.ballpensaexam.ui.exam.ExamViewModel
@@ -82,4 +82,4 @@ object AppViewModelProvider {
 }
 
 private fun CreationExtras.container(): AppContainer =
-    (this[APPLICATION_KEY] as BallpensaApp).container
+    (this[APPLICATION_KEY] as BallpenSaExam).container
