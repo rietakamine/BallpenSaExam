@@ -79,7 +79,7 @@ Results are sent over SMTP from your own mailbox (Gmail by default). With Gmail,
 Requirements: a recent Android Studio, the Android SDK, and a device or emulator with a camera for scanning.
 
 ```bash
-git clone https://github.com/<your-username>/BallpensaExam.git
+git clone https://github.com/rietakamine/BallpensaExam.git
 ```
 
 Open the folder in Android Studio, let Gradle sync, and run the `app` configuration. See `app/build.gradle.kts` for the exact SDK and dependency versions.
