@@ -23,7 +23,7 @@ interface ClassSectionDao {
 
     @Query(
         """
-        SELECT s.*, (SELECT COUNT(*) FROM students t WHERE t.sectionId = s.id) AS studentCount
+        SELECT s.*, (SELECT COUNT(*) FROM student_sections t WHERE t.sectionId = s.id) AS studentCount
         FROM class_sections s
         ORDER BY s.name COLLATE NOCASE
         """

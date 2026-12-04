@@ -1,10 +1,13 @@
 package com.rietakamine.ballpensaexam.ui.exam
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rietakamine.ballpensaexam.data.local.entity.ExamEntity
 import com.rietakamine.ballpensaexam.data.repository.ExamRepository
+import com.rietakamine.ballpensaexam.data.repository.UNSORTED_ID
 import com.rietakamine.ballpensaexam.domain.model.TemplateType
+import com.rietakamine.ballpensaexam.ui.navigation.Routes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +24,13 @@ data class CreateExamUiState(
         get() = name.isNotBlank() && questionCount?.let { it in 1..template.maxQuestions } == true
 }
 
-class CreateExamViewModel(private val repo: ExamRepository) : ViewModel() {
+class CreateExamViewModel(
+    savedState: SavedStateHandle,
+    private val repo: ExamRepository,
+) : ViewModel() {
+    /** The subject this exam is created inside. Null when opened from Unsorted. */
+    private val subjectId: Long? = (savedState.get<Long>(Routes.ARG_SUBJECT_ID))?.takeIf { it != UNSORTED_ID }
+
     private val _state = MutableStateFlow(CreateExamUiState())
     val state: StateFlow<CreateExamUiState> = _state.asStateFlow()
 
@@ -40,7 +49,9 @@ class CreateExamViewModel(private val repo: ExamRepository) : ViewModel() {
         val count = s.questionCount ?: return
         if (!s.isValid) return
         viewModelScope.launch {
-            val id = repo.createExam(ExamEntity(name = s.name.trim(), template = s.template, questionCount = count))
+            val id = repo.createExam(
+                ExamEntity(name = s.name.trim(), template = s.template, questionCount = count, subjectId = subjectId),
+            )
             onCreated(id)
         }
     }

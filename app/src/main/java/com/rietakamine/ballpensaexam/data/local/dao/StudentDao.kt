@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.rietakamine.ballpensaexam.data.local.entity.StudentEntity
+import com.rietakamine.ballpensaexam.data.local.entity.StudentSectionEntity
 import com.rietakamine.ballpensaexam.data.local.relation.StudentWithSection
 import kotlinx.coroutines.flow.Flow
 
@@ -33,4 +34,15 @@ interface StudentDao {
 
     @Query("DELETE FROM students")
     suspend fun deleteAll()
+
+    // ---- section links ----
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLinks(links: List<StudentSectionEntity>)
+
+    @Query("DELETE FROM student_sections WHERE studentRowId = :studentRowId")
+    suspend fun clearLinks(studentRowId: Long)
+
+    @Query("SELECT * FROM student_sections")
+    suspend fun getAllLinks(): List<StudentSectionEntity>
 }

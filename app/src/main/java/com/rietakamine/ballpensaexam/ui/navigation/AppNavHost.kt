@@ -20,12 +20,14 @@ import com.rietakamine.ballpensaexam.ui.roster.RosterScreen
 import com.rietakamine.ballpensaexam.ui.scanner.ScannerScreen
 import com.rietakamine.ballpensaexam.ui.send.SendScreen
 import com.rietakamine.ballpensaexam.ui.settings.SettingsScreen
+import com.rietakamine.ballpensaexam.ui.subject.SubjectScreen
 import com.rietakamine.ballpensaexam.ui.sheet.SheetGeneratorScreen
 
 @Composable
 fun AppNavHost() {
     val nav = rememberNavController()
     val examArg = listOf(navArgument(Routes.ARG_EXAM_ID) { type = NavType.LongType })
+    val subjectArg = listOf(navArgument(Routes.ARG_SUBJECT_ID) { type = NavType.LongType })
     val scanArg = listOf(navArgument(Routes.ARG_SCAN_ID) { type = NavType.LongType })
     val keyEditorArgs = listOf(
         navArgument(Routes.ARG_EXAM_ID) { type = NavType.LongType },
@@ -35,8 +37,7 @@ fun AppNavHost() {
     NavHost(navController = nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             HomeScreen(
-                onNewExam = { nav.navigate(Routes.CREATE_EXAM) },
-                onOpenExam = { nav.navigate(Routes.exam(it)) },
+                onOpenSubject = { nav.navigate(Routes.subject(it)) },
                 onOpenRoster = { nav.navigate(Routes.ROSTER) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                 onOpenSheetGenerator = { nav.navigate(Routes.SHEET_GENERATOR) },
@@ -48,7 +49,15 @@ fun AppNavHost() {
         composable(Routes.ROSTER) {
             RosterScreen(onBack = nav::navigateUp)
         }
-        composable(Routes.CREATE_EXAM) {
+        composable(Routes.SUBJECT, arguments = subjectArg) { entry ->
+            val subjectId = entry.arguments!!.getLong(Routes.ARG_SUBJECT_ID)
+            SubjectScreen(
+                onBack = nav::navigateUp,
+                onNewExam = { nav.navigate(Routes.createExam(subjectId)) },
+                onOpenExam = { nav.navigate(Routes.exam(it)) },
+            )
+        }
+        composable(Routes.CREATE_EXAM, arguments = subjectArg) {
             CreateExamScreen(
                 onBack = nav::navigateUp,
                 onCreated = { id ->

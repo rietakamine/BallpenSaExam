@@ -5,7 +5,13 @@ object Routes {
 
     const val HOME = "home"
     const val ROSTER = "roster"
-    const val CREATE_EXAM = "create_exam"
+    const val ARG_SUBJECT_ID = "subjectId"
+
+    const val SUBJECT = "subject/{$ARG_SUBJECT_ID}"
+    const val CREATE_EXAM = "subject/{$ARG_SUBJECT_ID}/create_exam"
+
+    fun subject(id: Long) = "subject/$id"
+    fun createExam(subjectId: Long) = "subject/$subjectId/create_exam"
     const val EXAM = "exam/{$ARG_EXAM_ID}"
     const val ARG_KEYSET_ID = "keySetId"
 

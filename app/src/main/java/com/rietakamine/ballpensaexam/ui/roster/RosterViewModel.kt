@@ -7,12 +7,15 @@ import com.rietakamine.ballpensaexam.data.local.entity.ClassSectionEntity
 import com.rietakamine.ballpensaexam.data.local.entity.StudentEntity
 import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
 import com.rietakamine.ballpensaexam.data.local.relation.StudentWithSection
+import com.rietakamine.ballpensaexam.data.csv.CsvImportResult
 import com.rietakamine.ballpensaexam.data.repository.StudentRepository
+import com.rietakamine.ballpensaexam.data.settings.StudentSyncStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -30,10 +33,22 @@ data class RosterUiState(
     val filter: SectionFilter = SectionFilter.All,
 )
 
-class RosterViewModel(private val repo: StudentRepository) : ViewModel() {
+class RosterViewModel(
+    private val repo: StudentRepository,
+    private val syncStore: StudentSyncStore,
+) : ViewModel() {
     private val filter = MutableStateFlow<SectionFilter>(SectionFilter.All)
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+    val sheetLink: StateFlow<String> = syncStore.link
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+    val autoSync: StateFlow<Boolean> = syncStore.autoSync
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val lastSyncMillis: StateFlow<Long?> = syncStore.lastSyncMillis
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val state: StateFlow<RosterUiState> = combine(
         repo.observeStudents(), repo.observeSections(), filter,
@@ -43,11 +58,11 @@ class RosterViewModel(private val repo: StudentRepository) : ViewModel() {
         RosterUiState(
             visible = when (effective) {
                 SectionFilter.All -> all
-                SectionFilter.Unassigned -> all.filter { it.student.sectionId == null }
-                is SectionFilter.Only -> all.filter { it.student.sectionId == effective.sectionId }
+                SectionFilter.Unassigned -> all.filter { it.sections.isEmpty() }
+                is SectionFilter.Only -> all.filter { s -> s.sections.any { it.id == effective.sectionId } }
             },
             totalCount = all.size,
-            unassignedCount = all.count { it.student.sectionId == null },
+            unassignedCount = all.count { it.sections.isEmpty() },
             sections = sections,
             filter = effective,
         )
@@ -58,37 +73,91 @@ class RosterViewModel(private val repo: StudentRepository) : ViewModel() {
 
     fun importCsv(uri: Uri) {
         viewModelScope.launch {
-            val result = repo.importCsv(uri)
-            _message.value = result.error ?: buildString {
-                append("Imported ${result.students.size} students")
-                val sectionCount = result.students.mapNotNull { it.sectionName?.lowercase() }.distinct().size
-                if (sectionCount > 0) append(" in $sectionCount section(s)")
-                val noEmail = result.students.count { it.email.isBlank() }
-                if (result.skippedRows > 0) append(", skipped ${result.skippedRows} incomplete rows")
-                if (noEmail > 0) append(", $noEmail without an email")
-            }
+            _message.value = summary("Imported", repo.importCsv(uri))
         }
     }
 
+    private fun summary(verb: String, result: CsvImportResult): String = result.error ?: buildString {
+        append("$verb ${result.students.size} students")
+        val sectionCount = result.students.flatMap { s -> s.sectionNames.map { it.lowercase() } }.distinct().size
+        if (sectionCount > 0) append(" in $sectionCount section(s)")
+        val noEmail = result.students.count { it.email.isBlank() }
+        if (result.skippedRows > 0) append(", skipped ${result.skippedRows} incomplete rows")
+        if (noEmail > 0) append(", $noEmail without an email")
+    }
+
+    init {
+        // Quiet sync each time the list is opened, if a link is saved and auto-sync is on.
+        viewModelScope.launch {
+            if (syncStore.link.first().isNotBlank() && syncStore.autoSync.first()) runSync(silent = true)
+        }
+    }
+
+    /** Saves [newLink] and [auto] (when given) and then syncs from the saved link. Does nothing without a link. */
+    fun syncSheet(newLink: String? = null, auto: Boolean? = null) {
+        viewModelScope.launch {
+            if (newLink != null) syncStore.saveLink(newLink)
+            if (auto != null) syncStore.saveAutoSync(auto)
+            runSync(silent = false)
+        }
+    }
+
+    /** A silent sync only speaks up when it changed something or failed. */
+    private suspend fun runSync(silent: Boolean) {
+        if (_syncing.value) return
+        _syncing.value = true
+        try {
+            val link = syncStore.link.first()
+            if (link.isBlank()) { if (!silent) _message.value = "Paste a Google Sheets link first."; return }
+            val before = snapshot()
+            val result = repo.syncFromSheet(link)
+            if (result.error == null) syncStore.markSynced()
+            when {
+                !silent -> _message.value = summary("Synced", result)
+                result.error != null -> _message.value = "Auto-sync failed: ${result.error}"
+                snapshot() != before -> _message.value = summary("Auto-synced", result)
+            }
+        } finally {
+            _syncing.value = false
+        }
+    }
+
+    private suspend fun snapshot(): Set<List<String>> = repo.observeStudents().first().map {
+        listOf(it.student.studentId, it.student.name, it.student.email, it.sectionNames.joinToString("|"))
+    }.toSet()
+
+    fun disconnectSheet() { viewModelScope.launch { syncStore.saveLink("") } }
+
     fun clearAll() { viewModelScope.launch { repo.clear() } }
 
-    /** [newSection] (if filled) wins over [sectionId]. [onDone] gets an error message or null. */
+    /** [newSection] (if filled) is created and added to [sectionIds]. [onDone] gets an error message or null. */
     fun saveStudent(
         editing: StudentEntity?,
         studentId: String,
         name: String,
         email: String,
-        sectionId: Long?,
+        sectionIds: Set<Long>,
         newSection: String,
         onDone: (String?) -> Unit,
     ) {
         viewModelScope.launch {
             val resolved = if (newSection.isNotBlank()) {
-                repo.findOrCreateSection(newSection).getOrElse { onDone(it.message); return@launch }
-            } else sectionId
+                sectionIds + repo.findOrCreateSection(newSection).getOrElse { onDone(it.message); return@launch }
+            } else sectionIds
             onDone(
                 if (editing == null) repo.addStudent(studentId, name, email, resolved)
                 else repo.updateStudent(editing, name, email, resolved)
+            )
+        }
+    }
+
+    /** Exports the students currently shown (the section filter applies). */
+    fun exportCsv(uri: Uri) {
+        val rows = state.value.visible
+        viewModelScope.launch {
+            _message.value = repo.exportCsv(uri, rows).fold(
+                onSuccess = { "Exported $it student(s)." },
+                onFailure = { "Export failed: ${it.message}" },
             )
         }
     }

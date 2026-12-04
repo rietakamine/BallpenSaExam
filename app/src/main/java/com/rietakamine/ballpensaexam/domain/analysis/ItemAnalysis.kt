@@ -116,6 +116,14 @@ data class ScoreStats(
     val stdDevPercent: Double,
 )
 
+/** Item analysis of one key set. With alternate keys (Set A/B) each set is analysed on its own. */
+data class KeySetAnalysis(
+    val id: Long,
+    val name: String,
+    val examinees: Int,
+    val items: List<ItemStat>,
+)
+
 /** [sectionId] null = learners without a section. */
 data class SectionStat(val sectionId: Long?, val name: String, val examinees: Int, val meanPercentage: Double)
 

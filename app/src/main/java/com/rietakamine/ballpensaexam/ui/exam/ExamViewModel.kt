@@ -6,9 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rietakamine.ballpensaexam.data.export.ResultsExporter
 import com.rietakamine.ballpensaexam.data.local.entity.ExamEntity
+import com.rietakamine.ballpensaexam.data.local.entity.SubjectEntity
 import com.rietakamine.ballpensaexam.data.repository.ExamRepository
 import com.rietakamine.ballpensaexam.data.repository.KeyRepository
 import com.rietakamine.ballpensaexam.data.repository.ScanRepository
+import com.rietakamine.ballpensaexam.data.repository.SubjectRepository
 import com.rietakamine.ballpensaexam.data.repository.toAnalysisScan
 import com.rietakamine.ballpensaexam.domain.analysis.ScoreStatistics
 import com.rietakamine.ballpensaexam.ui.navigation.Routes
@@ -22,6 +24,7 @@ import kotlinx.coroutines.launch
 class ExamViewModel(
     savedState: SavedStateHandle,
     private val examRepo: ExamRepository,
+    subjectRepo: SubjectRepository,
     keyRepo: KeyRepository,
     private val scanRepo: ScanRepository,
     private val exporter: ResultsExporter,
@@ -30,6 +33,13 @@ class ExamViewModel(
 
     val exam: StateFlow<ExamEntity?> = examRepo.observeExam(examId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val subjects: StateFlow<List<SubjectEntity>> = subjectRepo.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun moveToSubject(subjectId: Long?) {
+        viewModelScope.launch { examRepo.moveToSubject(examId, subjectId) }
+    }
 
     val keyComplete: StateFlow<Boolean> = combine(exam, keyRepo.observeKeySets(examId)) { exam, sets ->
         exam != null && sets.isNotEmpty() && sets.all { it.answeredCount == exam.questionCount }

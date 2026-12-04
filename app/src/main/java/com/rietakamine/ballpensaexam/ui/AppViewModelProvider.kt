@@ -21,13 +21,18 @@ import com.rietakamine.ballpensaexam.ui.roster.RosterViewModel
 import com.rietakamine.ballpensaexam.ui.scanner.ScannerViewModel
 import com.rietakamine.ballpensaexam.ui.send.SendViewModel
 import com.rietakamine.ballpensaexam.ui.settings.SettingsViewModel
+import com.rietakamine.ballpensaexam.ui.subject.SubjectViewModel
 
 object AppViewModelProvider {
     val Factory: ViewModelProvider.Factory = viewModelFactory {
 
-        initializer { HomeViewModel(container().examRepository) }
-        initializer { RosterViewModel(container().studentRepository) }
-        initializer { CreateExamViewModel(container().examRepository) }
+        initializer { HomeViewModel(container().subjectRepository, container().examRepository) }
+        initializer {
+            val c = container()
+            SubjectViewModel(createSavedStateHandle(), c.subjectRepository, c.examRepository)
+        }
+        initializer { RosterViewModel(container().studentRepository, container().studentSyncStore) }
+        initializer { CreateExamViewModel(createSavedStateHandle(), container().examRepository) }
         initializer {
             val c = container()
             KeySetsViewModel(
@@ -48,7 +53,9 @@ object AppViewModelProvider {
         }
         initializer {
             val c = container()
-            ExamViewModel(createSavedStateHandle(), c.examRepository, c.keyRepository, c.scanRepository, c.resultsExporter)
+            ExamViewModel(
+                createSavedStateHandle(), c.examRepository, c.subjectRepository, c.keyRepository, c.scanRepository, c.resultsExporter,
+            )
         }
         initializer {
             val c = container()
@@ -68,7 +75,9 @@ object AppViewModelProvider {
         }
         initializer {
             val c = container()
-            ItemAnalysisViewModel(createSavedStateHandle(), c.scanRepository, c.gradingService, c.studentRepository)
+            ItemAnalysisViewModel(
+                createSavedStateHandle(), c.scanRepository, c.gradingService, c.studentRepository, c.itemAnalysisExporter,
+            )
         }
         initializer { SettingsViewModel(container().mailSettingsStore, container().resultMailer) }
         initializer {

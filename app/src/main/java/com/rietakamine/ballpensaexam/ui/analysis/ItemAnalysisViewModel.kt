@@ -1,15 +1,18 @@
 package com.rietakamine.ballpensaexam.ui.analysis
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rietakamine.ballpensaexam.data.export.ItemAnalysisCsv
+import com.rietakamine.ballpensaexam.data.export.ItemAnalysisExporter
 import com.rietakamine.ballpensaexam.data.local.relation.ScanWithStudent
 import com.rietakamine.ballpensaexam.data.repository.GradingService
 import com.rietakamine.ballpensaexam.data.repository.ScanRepository
 import com.rietakamine.ballpensaexam.data.repository.StudentRepository
 import com.rietakamine.ballpensaexam.data.repository.toAnalysisScan
 import com.rietakamine.ballpensaexam.domain.analysis.ItemAnalyzer
-import com.rietakamine.ballpensaexam.domain.analysis.ItemStat
+import com.rietakamine.ballpensaexam.domain.analysis.KeySetAnalysis
 import com.rietakamine.ballpensaexam.domain.analysis.ScoreStatistics
 import com.rietakamine.ballpensaexam.domain.analysis.ScoreStats
 import com.rietakamine.ballpensaexam.domain.analysis.SectionStat
@@ -22,32 +25,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** Item analysis of one key set. With alternate keys (Set A/B) each set is analysed on its own. */
-data class KeySetAnalysis(
-    val id: Long,
-    val name: String,
-    val examinees: Int,
-    val items: List<ItemStat>,
-)
-
-/** Which learners the analysis covers. */
-sealed interface SectionFilter {
-    data object All : SectionFilter
-    /** [sectionId] null = learners without a section. */
-    data class Only(val sectionId: Long?) : SectionFilter
-}
 
 data class AnalysisUiState(
     val loading: Boolean = true,
+    val examName: String = "",
     val choices: Int = 5,
-    val filter: SectionFilter = SectionFilter.All,
-    /** Stats for the filtered learners. Null when there are no verified scans. */
+    /** Sections the analysis is limited to. Empty means everyone. A null id is "No section". */
+    val selected: Set<Long?> = emptySet(),
+    /** Stats for the selected learners. Null when there are no verified scans. */
     val overall: ScoreStats? = null,
-    /** Every section with verified scans, regardless of the filter (for comparison and the chips). */
+    /** Every section with verified scans, regardless of the selection (for comparison and the chips). */
     val sections: List<SectionStat> = emptyList(),
-    /** Only key sets that at least one verified scan used. */
+    /** Only key sets that at least one selected learner used. */
     val keySets: List<KeySetAnalysis> = emptyList(),
 )
 
@@ -57,30 +49,66 @@ class ItemAnalysisViewModel(
     private val scans: ScanRepository,
     private val grading: GradingService,
     private val students: StudentRepository,
+    private val exporter: ItemAnalysisExporter,
 ) : ViewModel() {
     private val examId: Long = checkNotNull(savedState[Routes.ARG_EXAM_ID])
 
-    private val filter = MutableStateFlow<SectionFilter>(SectionFilter.All)
+    private val requested = MutableStateFlow<Set<Long?>>(emptySet())
 
-    fun selectSection(selection: SectionFilter) { filter.value = selection }
+    /** Adds the section to the selection, or removes it if it was already selected. */
+    fun toggleSection(sectionId: Long?) {
+        requested.update { if (sectionId in it) it - sectionId else it + sectionId }
+    }
+
+    /** Back to everyone. */
+    fun clearSections() {
+        requested.value = emptySet()
+    }
 
     /** Verified scans only, the same set the CSV export and emails use. Updates live. */
-    val state: StateFlow<AnalysisUiState> = combine(scans.observeVerified(examId), filter) { rows, f -> rows to f }
-        .mapLatest { (rows, f) -> build(rows, f) }
+    val state: StateFlow<AnalysisUiState> = combine(scans.observeVerified(examId), requested) { rows, r -> rows to r }
+        .mapLatest { (rows, r) -> build(rows, r) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalysisUiState())
 
-    private suspend fun build(allRows: List<ScanWithStudent>, requested: SectionFilter): AnalysisUiState {
+    /** Writes what is on screen (the selected sections, every key set) to [uri]. */
+    fun exportCsv(uri: Uri, onDone: (Result<Unit>) -> Unit) {
+        val s = state.value
+        val overall = s.overall
+        if (overall == null) {
+            onDone(Result.failure(IllegalStateException("Nothing to export.")))
+            return
+        }
+        viewModelScope.launch {
+            val shown = if (s.selected.isEmpty()) s.sections else s.sections.filter { it.sectionId in s.selected }
+            val text = withContext(Dispatchers.Default) {
+                ItemAnalysisCsv.build(
+                    examName = s.examName,
+                    sections = shown,
+                    allSections = s.selected.isEmpty(),
+                    overall = overall,
+                    keySets = s.keySets,
+                    choices = s.choices,
+                )
+            }
+            onDone(exporter.write(uri, text))
+        }
+    }
+
+    private suspend fun build(allRows: List<ScanWithStudent>, requested: Set<Long?>): AnalysisUiState {
         val setup = grading.loadSetup(examId)
         if (setup == null || allRows.isEmpty()) return AnalysisUiState(loading = false)
         val sectionNames = students.sectionNames()
+        val links = students.sectionLinks()
 
-        // A section whose learners are gone (or that was never there) falls back to everyone.
-        val filtered = when (requested) {
-            SectionFilter.All -> allRows
-            is SectionFilter.Only -> allRows.filter { it.student?.sectionId == requested.sectionId }
-        }
-        val rows = if (filtered.isEmpty()) allRows else filtered
-        val filter = if (filtered.isEmpty()) SectionFilter.All else requested
+        // A learner can be in several sections; one in none (or not on the roster) is "No section" (null).
+        fun sectionsOf(row: ScanWithStudent): Set<Long?> =
+            row.student?.id?.let { links[it] }?.takeIf { it.isNotEmpty() } ?: setOf(null)
+
+        // Selected sections that no longer have scans are ignored; none left means everyone.
+        val present: Set<Long?> = allRows.flatMapTo(HashSet<Long?>()) { sectionsOf(it) }
+        val active = requested.intersect(present)
+        // A learner counts once, even if several selected sections contain them.
+        val rows = if (active.isEmpty()) allRows else allRows.filter { r -> sectionsOf(r).any { it in active } }
 
         return withContext(Dispatchers.Default) {
             val choices = setup.template.choicesPerQuestion
@@ -101,8 +129,10 @@ class ItemAnalysisViewModel(
                 )
             }
 
+            // In the per-section figures a learner appears under every section they belong to.
             val sections = allRows
-                .groupBy { it.student?.sectionId }
+                .flatMap { r -> sectionsOf(r).map { it to r } }
+                .groupBy({ it.first }, { it.second })
                 .map { (sectionId, group) ->
                     SectionStat(
                         sectionId = sectionId,
@@ -115,8 +145,9 @@ class ItemAnalysisViewModel(
 
             AnalysisUiState(
                 loading = false,
+                examName = setup.examName,
                 choices = choices,
-                filter = filter,
+                selected = active,
                 overall = ScoreStatistics.of(analysisScans),
                 sections = sections,
                 keySets = keySets,

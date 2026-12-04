@@ -86,6 +86,7 @@ fun SheetCamera(
     captureRequests: Flow<Unit>,
     onPhoto: (Bitmap) -> Unit,
     onCaptureFailed: () -> Unit,
+    flashMode: FlashMode = FlashMode.OFF,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -95,6 +96,7 @@ fun SheetCamera(
     val currentOnDetection by rememberUpdatedState(onDetection)
     val currentOnPhoto by rememberUpdatedState(onPhoto)
     val currentOnFailed by rememberUpdatedState(onCaptureFailed)
+    val currentFlash by rememberUpdatedState(flashMode)
 
     val controller = remember {
         LifecycleCameraController(context).apply {
@@ -106,14 +108,25 @@ fun SheetCamera(
         }
     }
 
+    // OFF: no flash. ON: flash fires on capture only. STEADY: torch stays lit (also helps detection).
+    fun applyFlash() {
+        controller.imageCaptureFlashMode =
+            if (currentFlash == FlashMode.ON) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        controller.enableTorch(currentFlash == FlashMode.STEADY)
+    }
+
     DisposableEffect(lifecycleOwner) {
         controller.bindToLifecycle(lifecycleOwner)
+        // The torch can't be switched before the camera is attached, so re-apply once it is ready.
+        controller.initializationFuture.addListener({ applyFlash() }, ContextCompat.getMainExecutor(context))
         onDispose {
             controller.clearImageAnalysisAnalyzer()
             controller.unbind()
             executor.shutdown()
         }
     }
+
+    LaunchedEffect(flashMode) { applyFlash() }
 
     LaunchedEffect(template) {
         val t = template ?: return@LaunchedEffect
@@ -140,8 +153,6 @@ fun SheetCamera(
         }
     }
 
-    val frameColor = if (detection?.corners != null) Color(0xFF00C853) else Color.White.copy(alpha = 0.5f)
-
     Box(modifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -153,11 +164,10 @@ fun SheetCamera(
             },
         )
         DetectionOverlay(detection, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().border(BorderStroke(6.dp, frameColor)))
     }
 }
 
-/** Yellow box = a black square the app sees. Green dots + outline = the 4 corners in use. */
+/** White dots = squares the app sees. Green outline + dots = the 4 corners in use. */
 @Composable
 private fun DetectionOverlay(d: LiveDetection?, modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -169,7 +179,7 @@ private fun DetectionOverlay(d: LiveDetection?, modifier: Modifier = Modifier) {
 
         d.markers.forEach { m ->
             val c = map(m)
-            drawRect(Color.Yellow, Offset(c.x - 14f, c.y - 14f), Size(28f, 28f), style = Stroke(3f))
+            drawCircle(Color.White.copy(alpha = 0.75f), 5.dp.toPx(), c)
         }
         d.corners?.let { quad ->
             val green = Color(0xFF00C853)
@@ -178,8 +188,8 @@ private fun DetectionOverlay(d: LiveDetection?, modifier: Modifier = Modifier) {
                 for (i in 1..3) lineTo(map(quad[i]).x, map(quad[i]).y)
                 close()
             }
-            drawPath(path, green, style = Stroke(5f))
-            quad.forEach { drawCircle(green, 16f, map(it)) }
+            drawPath(path, green, style = Stroke(3.dp.toPx()))
+            quad.forEach { drawCircle(green, 7.dp.toPx(), map(it)) }
         }
     }
 }

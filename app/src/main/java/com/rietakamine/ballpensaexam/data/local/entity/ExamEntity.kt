@@ -1,11 +1,20 @@
 package com.rietakamine.ballpensaexam.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.rietakamine.ballpensaexam.domain.model.ScoringRules
 import com.rietakamine.ballpensaexam.domain.model.TemplateType
 
-@Entity(tableName = "exams")
+@Entity(
+    tableName = "exams",
+    foreignKeys = [
+        // Deleting a subject keeps its exams; they fall back to "Unsorted".
+        ForeignKey(SubjectEntity::class, parentColumns = ["id"], childColumns = ["subjectId"], onDelete = ForeignKey.SET_NULL),
+    ],
+    indices = [Index("subjectId")],
+)
 data class ExamEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -18,6 +27,8 @@ data class ExamEntity(
     val unattemptedPoints: Double = 0.0,
     val floorAtZero: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Null = not in any subject yet (exams made before subjects existed). */
+    val subjectId: Long? = null,
 )
 
 fun ExamEntity.scoringRules() = ScoringRules(floorAtZero)

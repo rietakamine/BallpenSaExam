@@ -7,7 +7,8 @@ data class ParsedStudent(
     val studentId: String,
     val name: String,
     val email: String,
-    val sectionName: String?,
+    /** Empty when the cell is blank or there is no Section column. */
+    val sectionNames: List<String>,
 )
 
 data class CsvImportResult(
@@ -17,7 +18,10 @@ data class CsvImportResult(
     val error: String? = null,
 )
 
-/** Headers (case-insensitive): StudentID / RollID / ID, Name, Email, and optionally Section. */
+/**
+ * Headers (case-insensitive): StudentID / RollID / ID, Name, Email, and optionally Section.
+ * A student in several sections lists them in one cell separated by ";" or "|" (e.g. "Newton; Einstein").
+ */
 object StudentCsvImporter {
     private val idHeaders = setOf("studentid", "rollid", "rollno", "id")
     private val sectionHeaders = setOf("section", "class", "classsection", "group")
@@ -48,7 +52,11 @@ object StudentCsvImporter {
                     studentId = id,
                     name = name,
                     email = row["email"]?.trim().orEmpty(),
-                    sectionName = sectionKey?.let { row[it]?.trim() }?.takeIf { it.isNotEmpty() },
+                    sectionNames = sectionKey?.let { row[it] }.orEmpty()
+                        .split(';', '|')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase() },
                 )
             }
         }

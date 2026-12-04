@@ -32,6 +32,34 @@ interface ExamDao {
     )
     fun observeListItems(): Flow<List<ExamListItem>>
 
+    @Query(
+        """
+        SELECT e.*,
+          (SELECT COUNT(*) FROM scans s WHERE s.examId = e.id AND s.status = 'STAGED')   AS stagedCount,
+          (SELECT COUNT(*) FROM scans s WHERE s.examId = e.id AND s.status = 'VERIFIED') AS verifiedCount
+        FROM exams e
+        WHERE e.subjectId = :subjectId
+        ORDER BY e.createdAt DESC
+        """
+    )
+    fun observeListItemsInSubject(subjectId: Long): Flow<List<ExamListItem>>
+
+    /** Exams made before subjects existed, or whose subject was deleted. */
+    @Query(
+        """
+        SELECT e.*,
+          (SELECT COUNT(*) FROM scans s WHERE s.examId = e.id AND s.status = 'STAGED')   AS stagedCount,
+          (SELECT COUNT(*) FROM scans s WHERE s.examId = e.id AND s.status = 'VERIFIED') AS verifiedCount
+        FROM exams e
+        WHERE e.subjectId IS NULL
+        ORDER BY e.createdAt DESC
+        """
+    )
+    fun observeUnsortedListItems(): Flow<List<ExamListItem>>
+
+    @Query("UPDATE exams SET subjectId = :subjectId WHERE id = :id")
+    suspend fun updateSubject(id: Long, subjectId: Long?)
+
     @Query("UPDATE exams SET floorAtZero = :floorAtZero WHERE id = :id")
     suspend fun updateFloor(id: Long, floorAtZero: Boolean)
 }

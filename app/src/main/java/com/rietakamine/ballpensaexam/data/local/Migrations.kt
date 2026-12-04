@@ -30,3 +30,37 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_students_sectionId ON students(sectionId)")
     }
 }
+
+/** v4 -> v5: a student can belong to several sections. students.sectionId becomes the student_sections table. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Keep the existing assignments aside; dropping students would cascade-delete links made earlier.
+        db.execSQL("CREATE TABLE tmp_student_sections AS SELECT id AS studentRowId, sectionId FROM students WHERE sectionId IS NOT NULL")
+
+        db.execSQL("CREATE TABLE students_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, studentId TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL)")
+        db.execSQL("INSERT INTO students_new (id, studentId, name, email) SELECT id, studentId, name, email FROM students")
+        db.execSQL("DROP TABLE students")
+        db.execSQL("ALTER TABLE students_new RENAME TO students")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_students_studentId ON students(studentId)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS student_sections (" +
+                "studentRowId INTEGER NOT NULL, sectionId INTEGER NOT NULL, " +
+                "PRIMARY KEY(studentRowId, sectionId), " +
+                "FOREIGN KEY(studentRowId) REFERENCES students(id) ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                "FOREIGN KEY(sectionId) REFERENCES class_sections(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_student_sections_sectionId ON student_sections(sectionId)")
+        db.execSQL("INSERT OR IGNORE INTO student_sections (studentRowId, sectionId) SELECT studentRowId, sectionId FROM tmp_student_sections")
+        db.execSQL("DROP TABLE tmp_student_sections")
+    }
+}
+
+/** v5 -> v6: exams can live inside a subject. Existing exams stay unsorted (subjectId NULL). */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS subjects (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+        db.execSQL("ALTER TABLE exams ADD COLUMN subjectId INTEGER REFERENCES subjects(id) ON UPDATE NO ACTION ON DELETE SET NULL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_exams_subjectId ON exams(subjectId)")
+    }
+}

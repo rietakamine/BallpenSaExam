@@ -41,6 +41,11 @@ class SheetLayoutTest {
         checkQuestions(SheetOptions(compact, questionCount = 15))
     }
 
+    @Test
+    fun compactFiveChoicesMatchScanner() {
+        checkQuestions(SheetOptions(compact, questionCount = 15, choiceCount = 5))
+    }
+
     private fun checkQuestions(options: SheetOptions) {
         val plan = SheetLayout.build(options)
         val spec = specOf(options.template)
@@ -113,10 +118,11 @@ class SheetLayoutTest {
     }
 
     @Test
-    fun compactSheetRejectsFiveChoices() {
+    fun compactSheetRejectsTooManyChoices() {
+        val tooMany = compact.choicesPerQuestion + 1
         var rejected = false
         try {
-            SheetOptions(compact, questionCount = 10, choiceCount = 5)
+            SheetOptions(compact, questionCount = 10, choiceCount = tooMany)
         } catch (e: IllegalArgumentException) {
             rejected = true
         }

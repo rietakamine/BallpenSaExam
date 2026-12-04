@@ -8,13 +8,14 @@ import java.util.Locale
 object ResultsCsv {
 
     /** UTF-8 with a BOM (so Excel shows names correctly), CRLF line breaks, sorted by section then name. */
-    fun build(setup: GradingSetup, rows: List<ScanWithStudent>, sectionNames: Map<Long, String>): String {
+    /** [sectionsByStudent]: student row id -> section names. A student in several sections shows them all, "; " apart. */
+    fun build(setup: GradingSetup, rows: List<ScanWithStudent>, sectionsByStudent: Map<Long, List<String>>): String {
         val header = listOf(
             "StudentID", "Name", "Email", "Section", "Key", "Score", "MaxScore", "Percent",
             "Correct", "Incorrect", "Wrong", "MultipleMarks", "Unattempted", "Marked", "NeedsCheck", "Emailed",
         )
 
-        fun sectionOf(r: ScanWithStudent) = r.student?.sectionId?.let { sectionNames[it] }.orEmpty()
+        fun sectionOf(r: ScanWithStudent) = r.student?.id?.let { sectionsByStudent[it] }.orEmpty().joinToString("; ")
 
         val body = rows
             .sortedWith(

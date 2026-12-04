@@ -9,8 +9,15 @@ import com.rietakamine.ballpensaexam.data.local.dao.ClassSectionDao
 import com.rietakamine.ballpensaexam.data.local.dao.StudentDao
 import com.rietakamine.ballpensaexam.data.local.entity.ClassSectionEntity
 import com.rietakamine.ballpensaexam.data.local.entity.StudentEntity
+import com.rietakamine.ballpensaexam.data.local.entity.StudentSectionEntity
+import com.rietakamine.ballpensaexam.data.export.StudentsCsv
 import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
 import com.rietakamine.ballpensaexam.data.local.relation.StudentWithSection
+import com.rietakamine.ballpensaexam.data.sync.SheetsLink
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -26,23 +33,41 @@ class StudentRepository(
     suspend fun findByStudentId(id: String): StudentEntity? = students.findByStudentId(id)
     suspend fun sectionNames(): Map<Long, String> = sections.getAll().associate { it.id to it.name }
 
+    /** Student row id -> ids of every section they are in. Students with none are absent. */
+    suspend fun sectionLinks(): Map<Long, Set<Long>> =
+        students.getAllLinks().groupBy({ it.studentRowId }, { it.sectionId }).mapValues { it.value.toSet() }
+
+    /** Student row id -> section names, A to Z. */
+    suspend fun sectionsByStudent(): Map<Long, List<String>> {
+        val names = sectionNames()
+        return sectionLinks().mapValues { (_, ids) -> ids.mapNotNull { names[it] }.sortedBy { it.lowercase() } }
+    }
+
     /** Removes students only. Sections stay. */
     suspend fun clear() = students.deleteAll()
 
     // ---- students ----
 
-    suspend fun addStudent(studentId: String, name: String, email: String, sectionId: Long?): String? {
+    suspend fun addStudent(studentId: String, name: String, email: String, sectionIds: Set<Long>): String? {
         val id = studentId.trim()
         validateStudent(id, name.trim(), email.trim())?.let { return it }
         students.findByStudentId(id)?.let { return "ID $id is already used by ${it.name}." }
-        students.insert(StudentEntity(studentId = id, name = name.trim(), email = email.trim(), sectionId = sectionId))
+        val rowId = students.insert(StudentEntity(studentId = id, name = name.trim(), email = email.trim()))
+        setSections(rowId, sectionIds)
         return null
     }
 
+    /** Replaces the student's sections with [sectionIds]. */
+    private suspend fun setSections(studentRowId: Long, sectionIds: Set<Long>) {
+        students.clearLinks(studentRowId)
+        if (sectionIds.isNotEmpty()) students.insertLinks(sectionIds.map { StudentSectionEntity(studentRowId, it) })
+    }
+
     /** The ID can't change: scans are matched to students by it. */
-    suspend fun updateStudent(old: StudentEntity, name: String, email: String, sectionId: Long?): String? {
+    suspend fun updateStudent(old: StudentEntity, name: String, email: String, sectionIds: Set<Long>): String? {
         validateStudent(old.studentId, name.trim(), email.trim())?.let { return it }
-        students.update(old.copy(name = name.trim(), email = email.trim(), sectionId = sectionId))
+        students.update(old.copy(name = name.trim(), email = email.trim()))
+        setSections(old.id, sectionIds)
         return null
     }
 
@@ -87,38 +112,95 @@ class StudentRepository(
         return null
     }
 
-    /** Its students are kept and become unassigned. */
+    /** Its students are kept; they just leave this section ("No section" if it was their only one). */
     suspend fun deleteSection(section: ClassSectionEntity) = sections.delete(section)
 
     // ---- CSV ----
 
+    /** Writes [rows] to [uri] in the same format the importer reads. Returns how many were written. */
+    suspend fun exportCsv(uri: Uri, rows: List<StudentWithSection>): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val out = resolver.openOutputStream(uri, "wt") ?: error("Couldn't open the file.")
+            out.use { it.write(StudentsCsv.build(rows).toByteArray(Charsets.UTF_8)) }
+            rows.size
+        }
+    }
+
     /**
-     * Adds or updates students by ID. A Section column creates sections as needed; without one
-     * (or with a blank cell) a student keeps the section they already have.
+     * Adds or updates students by ID. A Section column creates sections as needed and may list several
+     * separated by ";". A student with sections in the file gets exactly those; with no Section column,
+     * or a blank cell, they keep the sections they already have.
      */
     suspend fun importCsv(uri: Uri): CsvImportResult = withContext(Dispatchers.IO) {
         val stream = resolver.openInputStream(uri)
             ?: return@withContext CsvImportResult(emptyList(), 0, "Couldn't open the file.")
         val result = stream.use { StudentCsvImporter.parse(it) }
-        if (result.error != null) return@withContext result
+        applyImport(result)
+    }
+
+    /**
+     * Downloads the Google Sheet at [link] as CSV and applies it exactly like [importCsv]: students are
+     * added or updated by ID, and nobody is removed. The sheet must be shared as "Anyone with the link".
+     */
+    suspend fun syncFromSheet(link: String): CsvImportResult = withContext(Dispatchers.IO) {
+        val url = SheetsLink.toCsvUrl(link)
+            ?: return@withContext CsvImportResult(emptyList(), 0, "That doesn't look like a Google Sheets link.")
+        val bytes = try {
+            download(url)
+        } catch (e: UnknownHostException) {
+            return@withContext CsvImportResult(emptyList(), 0, "No internet connection.")
+        } catch (e: IOException) {
+            return@withContext CsvImportResult(emptyList(), 0, e.message ?: "Couldn't reach Google Sheets.")
+        }
+        val result = try {
+            StudentCsvImporter.parse(bytes.inputStream())
+        } catch (e: Exception) {
+            return@withContext CsvImportResult(emptyList(), 0, "Couldn't read the sheet as a table.")
+        }
+        applyImport(result)
+    }
+
+    private fun download(url: String): ByteArray {
+        val notShared = "Can't read the sheet. In Google Sheets, tap Share and set General access to \"Anyone with the link\" (Viewer)."
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.instanceFollowRedirects = true
+            val code = conn.responseCode
+            if (code == 404) throw IOException("Sheet not found. Check the link.")
+            if (code in 400..499) throw IOException(notShared)
+            if (code !in 200..299) throw IOException("Google returned an error (HTTP $code). Try again later.")
+            // A private sheet redirects to a sign-in page instead of failing.
+            if (conn.contentType?.startsWith("text/html", ignoreCase = true) == true) throw IOException(notShared)
+            return conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private suspend fun applyImport(result: CsvImportResult): CsvImportResult {
+        if (result.error != null) return result
 
         val existing = students.getAll().associateBy { it.studentId }
         val sectionIds = sections.getAll().associate { it.name.lowercase() to it.id }.toMutableMap()
 
-        val merged = result.students.map { p ->
-            val sectionId = p.sectionName?.let { name ->
-                sectionIds.getOrPut(name.lowercase()) { sections.insert(ClassSectionEntity(name = name)) }
-            }
+        // Updated in place (not REPLACE) so existing students keep their row id and section links.
+        for (p in result.students) {
             val old = existing[p.studentId]
-            StudentEntity(
-                id = old?.id ?: 0,
-                studentId = p.studentId,
-                name = p.name,
-                email = p.email,
-                sectionId = sectionId ?: old?.sectionId,
-            )
+            val rowId = if (old != null) {
+                students.update(old.copy(name = p.name, email = p.email))
+                old.id
+            } else {
+                students.insert(StudentEntity(studentId = p.studentId, name = p.name, email = p.email))
+            }
+            if (p.sectionNames.isNotEmpty()) {
+                val ids = p.sectionNames.map { name ->
+                    sectionIds.getOrPut(name.lowercase()) { sections.insert(ClassSectionEntity(name = name)) }
+                }.toSet()
+                setSections(rowId, ids)
+            }
         }
-        students.upsertAll(merged)
-        result
+        return result
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.text.DateFormat
+import java.util.Date
 import com.rietakamine.ballpensaexam.data.local.entity.ClassSectionEntity
 import com.rietakamine.ballpensaexam.data.local.entity.StudentEntity
 import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
@@ -30,7 +32,7 @@ import kotlinx.coroutines.launch
 
 private val CSV_MIME_TYPES = arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")
 
-private class StudentDialogState(val editing: StudentEntity?)
+private class StudentDialogState(val editing: StudentEntity?, val sectionIds: Set<Long> = emptySet())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,13 +42,22 @@ fun RosterScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
+    val sheetLink by vm.sheetLink.collectAsStateWithLifecycle()
+    val lastSync by vm.lastSyncMillis.collectAsStateWithLifecycle()
+    val autoSync by vm.autoSync.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var studentDialog by remember { mutableStateOf<StudentDialogState?>(null) }
     var showSections by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var importMenu by remember { mutableStateOf(false) }
+    var showSheetDialog by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importCsv(uri)
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) vm.exportCsv(uri)
     }
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); vm.messageShown() }
@@ -62,7 +73,40 @@ fun RosterScreen(
                 },
                 actions = {
                     IconButton(onClick = { showSections = true }) { Icon(Icons.Default.Folder, "Sections") }
-                    IconButton(onClick = { picker.launch(CSV_MIME_TYPES) }) { Icon(Icons.Default.UploadFile, "Import CSV") }
+                    Box {
+                        IconButton(onClick = { importMenu = true }) { Icon(Icons.Default.UploadFile, "Import or sync") }
+                        DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Import CSV file") },
+                                leadingIcon = { Icon(Icons.Default.UploadFile, null) },
+                                onClick = { importMenu = false; picker.launch(CSV_MIME_TYPES) },
+                            )
+                            if (sheetLink.isNotBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text("Sync now") },
+                                    leadingIcon = { Icon(Icons.Default.Sync, null) },
+                                    enabled = !syncing,
+                                    onClick = { importMenu = false; vm.syncSheet() },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(if (sheetLink.isBlank()) "Sync from Google Sheet…" else "Google Sheet link…") },
+                                leadingIcon = { Icon(Icons.Default.Link, null) },
+                                onClick = { importMenu = false; showSheetDialog = true },
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            val only = state.filter as? SectionFilter.Only
+                            val label = only?.let { f -> state.sections.firstOrNull { it.section.id == f.sectionId }?.section?.name }
+                            val base = (label ?: if (state.filter == SectionFilter.Unassigned) "no_section" else "all")
+                                .filter { it.isLetterOrDigit() || it == ' ' || it == '_' }
+                                .trim().replace(' ', '_').ifEmpty { "all" }
+                            exportLauncher.launch("students_$base.csv")
+                        },
+                        enabled = state.visible.isNotEmpty(),
+                    ) { Icon(Icons.Default.FileDownload, "Export students") }
                     IconButton(onClick = { confirmClear = true }, enabled = state.totalCount > 0) {
                         Icon(Icons.Default.DeleteSweep, "Remove all students")
                     }
@@ -78,6 +122,7 @@ fun RosterScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
+            if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.totalCount > 0 || state.sections.isNotEmpty()) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -112,7 +157,7 @@ fun RosterScreen(
                         if (state.totalCount == 0) {
                             "Add students with the button below, or import a CSV with the columns:\n\n" +
                                     "StudentID, Name, Email, Section\n\n" +
-                                    "(RollID works instead of StudentID. Section is optional.)"
+                                    "(RollID works instead of StudentID. Section is optional; for several sections, separate them with ; like Newton; Einstein.)"
                         } else "No students in this section yet.",
                         textAlign = TextAlign.Center,
                     )
@@ -122,10 +167,18 @@ fun RosterScreen(
                     items(state.visible, key = { it.student.id }) { item ->
                         val s = item.student
                         ListItem(
-                            modifier = Modifier.clickable { studentDialog = StudentDialogState(s) },
+                            modifier = Modifier.clickable {
+                                studentDialog = StudentDialogState(s, item.sections.map { it.id }.toSet())
+                            },
                             headlineContent = { Text(s.name) },
-                            supportingContent = { Text("${s.studentId} • ${s.email.ifBlank { "no email" }}") },
-                            trailingContent = { item.section?.let { Text(it.name, style = MaterialTheme.typography.labelMedium) } },
+                            supportingContent = {
+                                Column {
+                                    Text("${s.studentId} • ${s.email.ifBlank { "no email" }}")
+                                    if (item.sections.isNotEmpty()) {
+                                        Text(item.sectionNames.joinToString(", "), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            },
                         )
                         HorizontalDivider()
                     }
@@ -138,6 +191,7 @@ fun RosterScreen(
     studentDialog?.let { d ->
         StudentDialog(
             editing = d.editing,
+            editingSectionIds = d.sectionIds,
             sections = state.sections,
             onDismiss = { studentDialog = null },
             onSave = vm::saveStudent,
@@ -155,6 +209,17 @@ fun RosterScreen(
         )
     }
 
+    if (showSheetDialog) {
+        SheetLinkDialog(
+            savedLink = sheetLink,
+            lastSyncMillis = lastSync,
+            autoSync = autoSync,
+            onSync = { link, auto -> showSheetDialog = false; vm.syncSheet(link, auto) },
+            onDisconnect = { showSheetDialog = false; vm.disconnectSheet() },
+            onDismiss = { showSheetDialog = false },
+        )
+    }
+
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -166,19 +231,76 @@ fun RosterScreen(
     }
 }
 
+@Composable
+private fun SheetLinkDialog(
+    savedLink: String,
+    lastSyncMillis: Long?,
+    autoSync: Boolean,
+    onSync: (String, Boolean) -> Unit,
+    onDisconnect: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var link by remember { mutableStateOf(savedLink) }
+    var auto by remember { mutableStateOf(autoSync) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sync from Google Sheet") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = link, onValueChange = { link = it },
+                    label = { Text("Sheet link") }, minLines = 2, maxLines = 4,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Use the same columns as the CSV: StudentID, Name, Email, Section. " +
+                        "In Google Sheets tap Share and set General access to \"Anyone with the link\" (Viewer). " +
+                        "To use another tab, open it first and copy the link from there.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sync automatically when this list opens", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = auto, onCheckedChange = { auto = it })
+                }
+                Text(
+                    "Syncing adds new students and updates existing ones by ID. Nobody is removed.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (savedLink.isNotBlank() && lastSyncMillis != null) {
+                    Text(
+                        "Last synced ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(lastSyncMillis))}",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSync(link, auto) }, enabled = link.isNotBlank()) { Text("Save & sync") } },
+        dismissButton = {
+            Row {
+                if (savedLink.isNotBlank()) {
+                    TextButton(onClick = onDisconnect) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudentDialog(
     editing: StudentEntity?,
+    editingSectionIds: Set<Long>,
     sections: List<SectionWithCount>,
     onDismiss: () -> Unit,
-    onSave: (StudentEntity?, String, String, String, Long?, String, (String?) -> Unit) -> Unit,
+    onSave: (StudentEntity?, String, String, String, Set<Long>, String, (String?) -> Unit) -> Unit,
     onDelete: (StudentEntity) -> Unit,
 ) {
     var id by remember { mutableStateOf(editing?.studentId.orEmpty()) }
     var name by remember { mutableStateOf(editing?.name.orEmpty()) }
     var email by remember { mutableStateOf(editing?.email.orEmpty()) }
-    var sectionId by remember { mutableStateOf(editing?.sectionId) }
+    var sectionIds by remember { mutableStateOf(editingSectionIds) }
     var newSection by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -217,31 +339,33 @@ private fun StudentDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("Section", style = MaterialTheme.typography.labelLarge)
+                Text("Sections (tap to select more than one)", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = sectionId == null && newSection.isBlank(),
-                        onClick = { sectionId = null; newSection = "" },
+                        selected = sectionIds.isEmpty() && newSection.isBlank(),
+                        onClick = { sectionIds = emptySet(); newSection = "" },
                         label = { Text("None") },
                     )
                     sections.forEach { s ->
                         FilterChip(
-                            selected = sectionId == s.section.id && newSection.isBlank(),
-                            onClick = { sectionId = s.section.id; newSection = "" },
+                            selected = s.section.id in sectionIds,
+                            onClick = {
+                                sectionIds = if (s.section.id in sectionIds) sectionIds - s.section.id else sectionIds + s.section.id
+                            },
                             label = { Text(s.section.name) },
                         )
                     }
                 }
                 OutlinedTextField(
                     value = newSection, onValueChange = { newSection = it; error = null },
-                    label = { Text("Or create a new section") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Also add a new section") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(editing, id, name, email, sectionId, newSection) { problem ->
+                onSave(editing, id, name, email, sectionIds, newSection) { problem ->
                     if (problem == null) onDismiss() else error = problem
                 }
             }) { Text("Save") }
@@ -339,7 +463,7 @@ private fun SectionsDialog(
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete ${section.name}?") },
-            text = { Text("Its students are kept and become \"No section\".") },
+            text = { Text("Its students are kept. Anyone whose only section this was becomes \"No section\".") },
             confirmButton = { TextButton(onClick = { deleting = null; onDelete(section) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )

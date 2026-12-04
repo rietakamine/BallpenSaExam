@@ -1,17 +1,13 @@
 package com.rietakamine.ballpensaexam.data.local.entity
 
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/** Which sections a student belongs to lives in [StudentSectionEntity]; a student can have several. */
 @Entity(
     tableName = "students",
-    foreignKeys = [
-        // Deleting a section keeps its students; they just become unassigned.
-        ForeignKey(ClassSectionEntity::class, parentColumns = ["id"], childColumns = ["sectionId"], onDelete = ForeignKey.SET_NULL),
-    ],
-    indices = [Index(value = ["studentId"], unique = true), Index("sectionId")],
+    indices = [Index(value = ["studentId"], unique = true)],
 )
 data class StudentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -19,5 +15,4 @@ data class StudentEntity(
     val studentId: String,
     val name: String,
     val email: String,
-    val sectionId: Long? = null,
 )

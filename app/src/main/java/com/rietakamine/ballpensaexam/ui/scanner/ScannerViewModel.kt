@@ -1,6 +1,7 @@
 package com.rietakamine.ballpensaexam.ui.scanner
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -42,6 +43,9 @@ data class ScanResultUi(
     val questionCount: Int,
 )
 
+/** OFF = no flash. ON = flash fires when the photo is taken. STEADY = torch stays lit. */
+enum class FlashMode { OFF, ON, STEADY }
+
 data class ScannerUiState(
     val template: TemplateType? = null,
     val examName: String = "",
@@ -56,6 +60,11 @@ data class ScannerUiState(
     val result: ScanResultUi? = null,
     val holdProgress: Float = 0f,
     val holdMillis: Long = 1_000L,
+    val flashMode: FlashMode = FlashMode.OFF,
+    /** (done, total) while uploaded images are being read, else null. */
+    val importProgress: Pair<Int, Int>? = null,
+    /** Sheets currently waiting in the review queue (drops when review is cleared). */
+    val stagedCount: Int = 0,
 )
 
 class ScannerViewModel(
@@ -81,6 +90,11 @@ class ScannerViewModel(
 
     init {
         viewModelScope.launch {
+            scanRepo.observeStaged(examId).collect { staged ->
+                _state.update { it.copy(stagedCount = staged.size) }
+            }
+        }
+        viewModelScope.launch {
             val loaded = grading.loadSetup(examId) ?: return@launch
             setup = loaded
             _state.update {
@@ -98,6 +112,7 @@ class ScannerViewModel(
 
     fun setActiveKeySet(id: Long) = _state.update { it.copy(activeKeySetId = id) }
     fun setAutoCapture(enabled: Boolean) = _state.update { it.copy(autoCapture = enabled) }
+    fun setFlashMode(mode: FlashMode) = _state.update { it.copy(flashMode = mode) }
     fun messageShown() = _state.update { it.copy(message = null) }
 
     /** Called from the camera analysis thread. */
@@ -129,49 +144,105 @@ class ScannerViewModel(
     fun onCaptureFailed() = fail("Camera error. Try again.")
 
     fun onPhoto(bitmap: Bitmap) {
-        val s = setup ?: return
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.Default) {
-                val frame = Mat()
-                try {
-                    Utils.bitmapToMat(bitmap, frame)
-                    engine.process(frame, s.template, s.questionCount)
-                } finally {
-                    frame.release()
-                    bitmap.recycle()
+            val ui = processBitmap(bitmap)
+            if (ui == null) {
+                fail("Couldn't see all 4 corner squares. Try again.")
+            } else {
+                _state.update {
+                    it.copy(busy = false, message = null, scannedCount = it.scannedCount + 1, result = ui)
                 }
             }
-            when (outcome) {
-                OmrOutcome.SheetNotFound -> fail("Couldn't see all 4 corner squares. Try again.")
-                is OmrOutcome.Success -> {
-                    val r = outcome.result
-                    val choice = s.choose(r.keyVersion, _state.value.activeKeySetId)
-                    val scan = scanRepo.stage(
-                        setup = s,
-                        examId = examId,
-                        studentId = r.studentId,
-                        answers = r.answers,
-                        keySetId = choice.keySetId,
-                        image = r.warped,
-                        needsAttention = r.needsAttention || choice.versionMismatch,
-                    )
-                    r.warped.recycle()
+        }
+    }
 
-                    val keySetId = scan.keySetId ?: s.defaultKeySetId
-                    val result = ScanResultUi(
-                        scan = scan,
-                        report = s.report(scan.answers, keySetId),
-                        studentName = scan.studentId?.let { studentRepo.findByStudentId(it)?.name },
-                        keySetName = s.keySets.firstOrNull { it.id == keySetId }?.name.orEmpty(),
-                        key = s.key(keySetId),
-                        grid = r.grid,
-                        template = s.template,
-                        questionCount = s.questionCount,
-                    )
-                    _state.update {
-                        it.copy(busy = false, message = null, scannedCount = it.scannedCount + 1, result = result)
-                    }
+    /**
+     * Scans images picked from the device instead of the camera. [decode] turns a Uri into an
+     * upright bitmap (or null if it can't be read). One image opens the usual result sheet;
+     * several are saved straight to the review queue with a summary message.
+     */
+    fun onImagesPicked(uris: List<Uri>, decode: suspend (Uri) -> Bitmap?) {
+        val s = _state.value
+        if (uris.isEmpty() || s.busy || !s.ready || s.result != null) return
+        _state.update { it.copy(busy = true, holdProgress = 0f, message = null) }
+        viewModelScope.launch {
+            var ok = 0
+            var notFound = 0
+            var unreadable = 0
+            var last: ScanResultUi? = null
+            uris.forEachIndexed { i, uri ->
+                _state.update { it.copy(importProgress = (i + 1) to uris.size) }
+                val bitmap = decode(uri)
+                if (bitmap == null) {
+                    unreadable++
+                } else {
+                    val ui = processBitmap(bitmap)
+                    if (ui == null) notFound++ else { ok++; last = ui }
                 }
+            }
+            val single = uris.size == 1 && last != null
+            val message = when {
+                single -> null
+                uris.size == 1 ->
+                    if (unreadable > 0) "Couldn't open that image." else "Couldn't see all 4 corner squares in that image."
+                else -> buildString {
+                    append("Imported $ok of ${uris.size}.")
+                    if (notFound > 0) append(" $notFound had no readable sheet.")
+                    if (unreadable > 0) append(" $unreadable couldn't be opened.")
+                }
+            }
+            _state.update {
+                it.copy(
+                    busy = false,
+                    importProgress = null,
+                    scannedCount = it.scannedCount + ok,
+                    result = if (single) last else null,
+                    message = message,
+                )
+            }
+        }
+    }
+
+    /** Runs OMR on [bitmap] (recycled here) and saves the scan. Returns null if no sheet was found. */
+    private suspend fun processBitmap(bitmap: Bitmap): ScanResultUi? {
+        val s = setup ?: run { bitmap.recycle(); return null }
+        val outcome = withContext(Dispatchers.Default) {
+            val frame = Mat()
+            try {
+                Utils.bitmapToMat(bitmap, frame)
+                engine.process(frame, s.template, s.questionCount)
+            } finally {
+                frame.release()
+                bitmap.recycle()
+            }
+        }
+        return when (outcome) {
+            OmrOutcome.SheetNotFound -> null
+            is OmrOutcome.Success -> {
+                val r = outcome.result
+                val choice = s.choose(r.keyVersion, _state.value.activeKeySetId)
+                val scan = scanRepo.stage(
+                    setup = s,
+                    examId = examId,
+                    studentId = r.studentId,
+                    answers = r.answers,
+                    keySetId = choice.keySetId,
+                    image = r.warped,
+                    needsAttention = r.needsAttention || choice.versionMismatch,
+                )
+                r.warped.recycle()
+
+                val keySetId = scan.keySetId ?: s.defaultKeySetId
+                ScanResultUi(
+                    scan = scan,
+                    report = s.report(scan.answers, keySetId),
+                    studentName = scan.studentId?.let { studentRepo.findByStudentId(it)?.name },
+                    keySetName = s.keySets.firstOrNull { it.id == keySetId }?.name.orEmpty(),
+                    key = s.key(keySetId),
+                    grid = r.grid,
+                    template = s.template,
+                    questionCount = s.questionCount,
+                )
             }
         }
     }

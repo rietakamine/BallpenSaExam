@@ -3,11 +3,16 @@ package com.rietakamine.ballpensaexam.ui.exam
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -34,7 +39,9 @@ fun ExamScreen(
     val stagedCount by vm.stagedCount.collectAsStateWithLifecycle()
     val verifiedCount by vm.verifiedCount.collectAsStateWithLifecycle()
     val mps by vm.meanPercentageScore.collectAsStateWithLifecycle()
+    val subjects by vm.subjects.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
+    var pickSubject by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -62,6 +69,7 @@ fun ExamScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
+                    IconButton(onClick = { pickSubject = true }) { Icon(Icons.Default.Folder, "Move to subject") }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete exam") }
                 },
             )
@@ -157,6 +165,35 @@ fun ExamScreen(
                 }
             }
         }
+    }
+
+    if (pickSubject) {
+        val currentSubjectId = exam?.subjectId
+        AlertDialog(
+            onDismissRequest = { pickSubject = false },
+            title = { Text("Move to subject") },
+            text = {
+                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                    val choices = listOf<Pair<Long?, String>>(null to "Unsorted") + subjects.map { it.id to it.name }
+                    choices.forEach { (id, label) ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(currentSubjectId == id, role = Role.RadioButton) {
+                                    vm.moveToSubject(id)
+                                    pickSubject = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = currentSubjectId == id, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickSubject = false }) { Text("Close") } },
+        )
     }
 
     if (confirmDelete) {

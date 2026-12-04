@@ -9,14 +9,16 @@ import com.rietakamine.ballpensaexam.data.local.entity.*
 @Database(
     entities = [
         ExamEntity::class, KeySetEntity::class, AnswerKeyEntity::class,
-        ClassSectionEntity::class, StudentEntity::class, ScanEntity::class,
+        ClassSectionEntity::class, StudentEntity::class, StudentSectionEntity::class, ScanEntity::class,
+        SubjectEntity::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun examDao(): ExamDao
+    abstract fun subjectDao(): SubjectDao
     abstract fun keySetDao(): KeySetDao
     abstract fun answerKeyDao(): AnswerKeyDao
     abstract fun classSectionDao(): ClassSectionDao

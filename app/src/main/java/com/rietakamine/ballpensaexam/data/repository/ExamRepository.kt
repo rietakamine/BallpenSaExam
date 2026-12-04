@@ -13,6 +13,13 @@ class ExamRepository(private val db: AppDatabase) {
     private val keySetDao = db.keySetDao()
 
     fun observeExams(): Flow<List<ExamListItem>> = examDao.observeListItems()
+    /** [UNSORTED_ID] lists exams that are not in any subject. */
+    fun observeExamsIn(subjectId: Long): Flow<List<ExamListItem>> =
+        if (subjectId == UNSORTED_ID) examDao.observeUnsortedListItems()
+        else examDao.observeListItemsInSubject(subjectId)
+
+    suspend fun moveToSubject(examId: Long, subjectId: Long?) = examDao.updateSubject(examId, subjectId)
+
     fun observeExam(id: Long): Flow<ExamEntity?> = examDao.observeById(id)
     suspend fun getExam(id: Long): ExamEntity? = examDao.getById(id)
     suspend fun deleteExam(exam: ExamEntity) = examDao.delete(exam)
@@ -33,3 +40,6 @@ class ExamRepository(private val db: AppDatabase) {
 
     suspend fun updateFloor(examId: Long, floorAtZero: Boolean) = examDao.updateFloor(examId, floorAtZero)
 }
+
+/** Pseudo subject id for exams that have no subject. Real ids start at 1. */
+const val UNSORTED_ID = 0L

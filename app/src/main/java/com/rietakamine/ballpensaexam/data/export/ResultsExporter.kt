@@ -20,7 +20,7 @@ class ResultsExporter(
         runCatching {
             val setup = grading.loadSetup(examId) ?: error("Exam not found.")
             val rows = scans.observeVerified(examId).first()
-            val text = ResultsCsv.build(setup, rows, students.sectionNames())
+            val text = ResultsCsv.build(setup, rows, students.sectionsByStudent())
             val out = resolver.openOutputStream(uri, "wt") ?: error("Couldn't open the file.")
             out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
             rows.size

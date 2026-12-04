@@ -2,6 +2,8 @@
 
 package com.rietakamine.ballpensaexam.ui.analysis
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -25,10 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.domain.analysis.ItemStat
+import com.rietakamine.ballpensaexam.domain.analysis.KeySetAnalysis
 import com.rietakamine.ballpensaexam.domain.analysis.ScoreStats
 import com.rietakamine.ballpensaexam.domain.analysis.SectionStat
 import com.rietakamine.ballpensaexam.domain.model.formatPoints
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val ITEM_W = 44.dp
@@ -53,12 +57,40 @@ fun ItemAnalysisScreen(
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     val hScroll = rememberScrollState() // shared, so the header and every row scroll together
 
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            vm.exportCsv(uri) { result ->
+                scope.launch {
+                    snackbar.showSnackbar(
+                        result.fold(
+                            onSuccess = { "Item analysis exported." },
+                            onFailure = { "Export failed: ${it.message}" },
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Item analysis") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+                actions = {
+                    TextButton(
+                        enabled = state.overall != null,
+                        onClick = {
+                            val base = state.examName.filter { it.isLetterOrDigit() || it == ' ' }
+                                .trim().replace(' ', '_').ifEmpty { "exam" }
+                            exportLauncher.launch("${base}_item_analysis.csv")
+                        },
+                    ) { Text("Export CSV") }
                 },
             )
         },
@@ -82,19 +114,20 @@ fun ItemAnalysisScreen(
                         item {
                             SectionFilterRow(
                                 sections = state.sections,
-                                filter = state.filter,
-                                onSelect = vm::selectSection,
+                                selected = state.selected,
+                                onToggle = vm::toggleSection,
+                                onClear = vm::clearSections,
                                 modifier = Modifier.padding(bottom = 12.dp),
                             )
                         }
                     }
                     item {
-                        val only = state.filter as? SectionFilter.Only
-                        val label = only?.let { f -> state.sections.firstOrNull { it.sectionId == f.sectionId }?.name }
+                        val label = if (state.selected.isEmpty()) null
+                        else state.sections.filter { it.sectionId in state.selected }.joinToString(", ") { it.name }
                         SummaryCard(overall, label, Modifier.padding(bottom = 12.dp))
                     }
                     // The comparison only makes sense while looking at everyone.
-                    if (state.sections.size > 1 && state.filter == SectionFilter.All) {
+                    if (state.sections.size > 1 && state.selected.isEmpty()) {
                         item { SectionCard(state.sections, Modifier.padding(bottom = 12.dp)) }
                     }
                     item {
@@ -142,22 +175,23 @@ private fun SummaryCard(stats: ScoreStats, sectionName: String?, modifier: Modif
 @Composable
 private fun SectionFilterRow(
     sections: List<SectionStat>,
-    filter: SectionFilter,
-    onSelect: (SectionFilter) -> Unit,
+    selected: Set<Long?>,
+    onToggle: (Long?) -> Unit,
+    onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Section", style = MaterialTheme.typography.labelLarge)
+        Text("Sections (tap to select more than one)", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = filter == SectionFilter.All,
-                onClick = { onSelect(SectionFilter.All) },
+                selected = selected.isEmpty(),
+                onClick = onClear,
                 label = { Text("All") },
             )
             sections.forEach { s ->
                 FilterChip(
-                    selected = filter == SectionFilter.Only(s.sectionId),
-                    onClick = { onSelect(SectionFilter.Only(s.sectionId)) },
+                    selected = s.sectionId in selected,
+                    onClick = { onToggle(s.sectionId) },
                     label = { Text("${s.name} (${s.examinees})") },
                 )
             }
