@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -25,12 +26,14 @@ fun ExamScreen(
     onScan: (Long) -> Unit,
     onReview: (Long) -> Unit,
     onEmail: (Long) -> Unit,
+    onAnalysis: (Long) -> Unit,
     vm: ExamViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val exam by vm.exam.collectAsStateWithLifecycle()
     val keyComplete by vm.keyComplete.collectAsStateWithLifecycle()
     val stagedCount by vm.stagedCount.collectAsStateWithLifecycle()
     val verifiedCount by vm.verifiedCount.collectAsStateWithLifecycle()
+    val mps by vm.meanPercentageScore.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
@@ -118,6 +121,21 @@ fun ExamScreen(
                 Column(Modifier.padding(16.dp)) {
                     Text("Email results", style = MaterialTheme.typography.titleMedium)
                     Text("$verifiedCount verified scans", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            ElevatedCard(
+                onClick = { onAnalysis(current.id) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = verifiedCount > 0,
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Item analysis", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        mps?.let { "Mean Percentage Score: ${String.format(Locale.US, "%.2f", it)}% • $verifiedCount verified scans" }
+                            ?: "Verify scans to see item analysis and the Mean Percentage Score.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
 

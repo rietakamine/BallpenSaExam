@@ -1,7 +1,7 @@
 package com.rietakamine.ballpensaexam.omr.template
 
 /**
- * Single source of truth for the compact sheet (up to 60 questions, A-D).
+ * Single source of truth for the compact sheet (up to 60 questions, A-E).
  *
  * Reference space: the 551 x 640 image the scanner's EvalBeeTemplate was measured from.
  * Origin top-left, y pointing down. Rows sit on a uniform "slot" grid: slot n is at
@@ -42,7 +42,8 @@ object CompactSheetTemplate {
     const val BUBBLE_STROKE = 1.2
     const val BUBBLE_OUTLINE_RADIUS = BUBBLE_RADIUS - BUBBLE_STROKE / 2
 
-    const val CHOICES = 4
+    /** The widest row: A-E. Narrower sheets (A-C, A-D) just leave the right-hand positions unprinted. */
+    const val CHOICES = 5
     const val MIN_CHOICES = 3
     const val MAX_QUESTIONS = 60
 
@@ -72,7 +73,7 @@ object CompactSheetTemplate {
 
     /**
      * Bubble centres of one question, A first. The scanner always asks for all [CHOICES];
-     * the sheet generator passes 3 to print an A-C sheet (the fourth position stays blank paper).
+     * the sheet generator passes 3 or 4 to print an A-C or A-D sheet (the rest stays blank paper).
      */
     fun questionRow(question: Int, choices: Int = CHOICES): List<Pt> {
         require(choices in MIN_CHOICES..CHOICES) { "choices must be $MIN_CHOICES..$CHOICES, was $choices" }

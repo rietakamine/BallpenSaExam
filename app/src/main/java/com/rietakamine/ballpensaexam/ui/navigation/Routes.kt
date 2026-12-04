@@ -31,6 +31,8 @@ object Routes {
     const val SHEET_GENERATOR = "sheet_generator"
     const val SEND = "exam/{$ARG_EXAM_ID}/send"
     fun send(examId: Long) = "exam/$examId/send"
+    const val ITEM_ANALYSIS = "exam/{$ARG_EXAM_ID}/analysis"
+    fun itemAnalysis(examId: Long) = "exam/$examId/analysis"
     const val KEY_SCAN = "exam/{$ARG_EXAM_ID}/key-scan"
     fun keyScan(examId: Long) = "exam/$examId/key-scan"
 }

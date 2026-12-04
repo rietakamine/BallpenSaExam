@@ -6,6 +6,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.rietakamine.ballpensaexam.ui.analysis.ItemAnalysisScreen
 import com.rietakamine.ballpensaexam.ui.exam.CreateExamScreen
 import com.rietakamine.ballpensaexam.ui.exam.ExamScreen
 import com.rietakamine.ballpensaexam.ui.home.HomeScreen
@@ -64,7 +65,11 @@ fun AppNavHost() {
                 onScan = { nav.navigate(Routes.scan(it)) },
                 onReview = { nav.navigate(Routes.review(it)) },
                 onEmail = { nav.navigate(Routes.send(it)) },
+                onAnalysis = { nav.navigate(Routes.itemAnalysis(it)) },
             )
+        }
+        composable(Routes.ITEM_ANALYSIS, arguments = examArg) {
+            ItemAnalysisScreen(onBack = nav::navigateUp)
         }
         composable(Routes.KEYS, arguments = examArg) { entry ->
             val examId = entry.arguments!!.getLong(Routes.ARG_EXAM_ID)

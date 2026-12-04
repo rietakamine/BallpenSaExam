@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.rietakamine.ballpensaexam.AppContainer
 import com.rietakamine.ballpensaexam.BallpensaApp
+import com.rietakamine.ballpensaexam.ui.analysis.ItemAnalysisViewModel
 import com.rietakamine.ballpensaexam.ui.exam.CreateExamViewModel
 import com.rietakamine.ballpensaexam.ui.exam.ExamViewModel
 import com.rietakamine.ballpensaexam.ui.home.HomeViewModel
@@ -64,6 +65,10 @@ object AppViewModelProvider {
                 createSavedStateHandle(), c.examRepository, c.scanRepository, c.studentRepository,
                 c.gradingService, c.omrEngine,
             )
+        }
+        initializer {
+            val c = container()
+            ItemAnalysisViewModel(createSavedStateHandle(), c.scanRepository, c.gradingService, c.studentRepository)
         }
         initializer { SettingsViewModel(container().mailSettingsStore, container().resultMailer) }
         initializer {

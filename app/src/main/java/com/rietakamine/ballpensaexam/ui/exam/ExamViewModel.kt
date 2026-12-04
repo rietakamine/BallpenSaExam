@@ -9,6 +9,8 @@ import com.rietakamine.ballpensaexam.data.local.entity.ExamEntity
 import com.rietakamine.ballpensaexam.data.repository.ExamRepository
 import com.rietakamine.ballpensaexam.data.repository.KeyRepository
 import com.rietakamine.ballpensaexam.data.repository.ScanRepository
+import com.rietakamine.ballpensaexam.data.repository.toAnalysisScan
+import com.rietakamine.ballpensaexam.domain.analysis.ScoreStatistics
 import com.rietakamine.ballpensaexam.ui.navigation.Routes
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,11 @@ class ExamViewModel(
 
     val verifiedCount: StateFlow<Int> = scanRepo.observeVerified(examId).map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Mean Percentage Score of the verified scans. Null until there is one. */
+    val meanPercentageScore: StateFlow<Double?> = scanRepo.observeVerified(examId)
+        .map { rows -> ScoreStatistics.meanPercentage(rows.map { it.scan.toAnalysisScan() }) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun exportCsv(uri: Uri, onDone: (Result<Int>) -> Unit) {
         viewModelScope.launch { onDone(exporter.export(examId, uri)) }
