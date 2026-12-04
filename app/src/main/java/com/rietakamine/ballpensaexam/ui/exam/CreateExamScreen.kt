@@ -1,6 +1,8 @@
 package com.rietakamine.ballpensaexam.ui.exam
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
@@ -16,6 +18,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.domain.model.TemplateType
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
+import com.rietakamine.ballpensaexam.ui.common.CustomSheetOptions
+import com.rietakamine.ballpensaexam.ui.common.sheetName
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,7 +41,7 @@ fun CreateExamScreen(
         },
     ) { padding ->
         Column(
-            Modifier.padding(padding).padding(16.dp),
+            Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             OutlinedTextField(
@@ -59,7 +63,7 @@ fun CreateExamScreen(
                     ) {
                         RadioButton(selected = state.template == type, onClick = null)
                         Spacer(Modifier.width(12.dp))
-                        Text(type.displayName)
+                        Text(type.sheetName())
                     }
                 }
             }
@@ -73,6 +77,16 @@ fun CreateExamScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            if (state.template == TemplateType.CUSTOM) {
+                CustomSheetOptions(settings = state.custom, onChange = vm::onCustomChange)
+                Text(
+                    "Print the sheet from \"Make an answer sheet\" with these same settings, or use Export answer sheet inside the exam. " +
+                            "The scanner reads each sheet against the options chosen here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Button(
                 onClick = { vm.create(onCreated) },

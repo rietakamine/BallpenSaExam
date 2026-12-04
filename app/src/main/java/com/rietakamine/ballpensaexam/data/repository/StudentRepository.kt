@@ -3,17 +3,19 @@ package com.rietakamine.ballpensaexam.data.repository
 import android.content.ContentResolver
 import android.net.Uri
 import android.util.Patterns
-import com.rietakamine.ballpensaexam.data.csv.CsvImportResult
-import com.rietakamine.ballpensaexam.data.csv.StudentCsvImporter
+import com.rietakamine.ballpensaexam.data.importer.StudentImportResult
+import com.rietakamine.ballpensaexam.data.importer.StudentImporter
 import com.rietakamine.ballpensaexam.data.local.dao.ClassSectionDao
 import com.rietakamine.ballpensaexam.data.local.dao.StudentDao
 import com.rietakamine.ballpensaexam.data.local.entity.ClassSectionEntity
 import com.rietakamine.ballpensaexam.data.local.entity.StudentEntity
 import com.rietakamine.ballpensaexam.data.local.entity.StudentSectionEntity
 import com.rietakamine.ballpensaexam.data.export.StudentsCsv
+import com.rietakamine.ballpensaexam.data.export.StudentsXlsx
 import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
 import com.rietakamine.ballpensaexam.data.local.relation.StudentWithSection
 import com.rietakamine.ballpensaexam.data.sync.SheetsLink
+import com.rietakamine.ballpensaexam.data.xlsx.XlsxReader
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -115,9 +117,9 @@ class StudentRepository(
     /** Its students are kept; they just leave this section ("No section" if it was their only one). */
     suspend fun deleteSection(section: ClassSectionEntity) = sections.delete(section)
 
-    // ---- CSV ----
+    // ---- import / export ----
 
-    /** Writes [rows] to [uri] in the same format the importer reads. Returns how many were written. */
+    /** Writes [rows] to [uri] as CSV, in the same format the importer reads. Returns how many were written. */
     suspend fun exportCsv(uri: Uri, rows: List<StudentWithSection>): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val out = resolver.openOutputStream(uri, "wt") ?: error("Couldn't open the file.")
@@ -126,38 +128,46 @@ class StudentRepository(
         }
     }
 
-    /**
-     * Adds or updates students by ID. A Section column creates sections as needed and may list several
-     * separated by ";". A student with sections in the file gets exactly those; with no Section column,
-     * or a blank cell, they keep the sections they already have.
-     */
-    suspend fun importCsv(uri: Uri): CsvImportResult = withContext(Dispatchers.IO) {
-        val stream = resolver.openInputStream(uri)
-            ?: return@withContext CsvImportResult(emptyList(), 0, "Couldn't open the file.")
-        val result = stream.use { StudentCsvImporter.parse(it) }
-        applyImport(result)
+    /** Writes [rows] to [uri] as an Excel workbook with one tab per section. Returns how many students were written. */
+    suspend fun exportXlsx(uri: Uri, rows: List<StudentWithSection>): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = StudentsXlsx.build(rows)
+            val out = resolver.openOutputStream(uri, "wt") ?: error("Couldn't open the file.")
+            out.use { it.write(bytes) }
+            rows.size
+        }
     }
 
     /**
-     * Downloads the Google Sheet at [link] as CSV and applies it exactly like [importCsv]: students are
-     * added or updated by ID, and nobody is removed. The sheet must be shared as "Anyone with the link".
+     * Adds or updates students by ID from an Excel workbook (every tab) or a CSV file. Sections are created as
+     * needed: a Section column may list several separated by ";", and a tab with no Section column counts as a
+     * section named after the tab. A student with sections in the file gets exactly those; with none, they keep
+     * the sections they already have.
      */
-    suspend fun syncFromSheet(link: String): CsvImportResult = withContext(Dispatchers.IO) {
-        val url = SheetsLink.toCsvUrl(link)
-            ?: return@withContext CsvImportResult(emptyList(), 0, "That doesn't look like a Google Sheets link.")
+    suspend fun importFile(uri: Uri): StudentImportResult = withContext(Dispatchers.IO) {
+        val bytes = try {
+            resolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: IOException) {
+            null
+        } ?: return@withContext StudentImportResult(emptyList(), 0, "Couldn't open the file.")
+        applyImport(StudentImporter.parse(bytes))
+    }
+
+    /**
+     * Downloads the Google Sheet at [link] as an .xlsx (all tabs) and applies it exactly like [importFile]:
+     * students are added or updated by ID, and nobody is removed. The sheet must be shared as "Anyone with the link".
+     */
+    suspend fun syncFromSheet(link: String): StudentImportResult = withContext(Dispatchers.IO) {
+        val url = SheetsLink.toXlsxUrl(link)
+            ?: return@withContext StudentImportResult(emptyList(), 0, "That doesn't look like a Google Sheets link.")
         val bytes = try {
             download(url)
         } catch (e: UnknownHostException) {
-            return@withContext CsvImportResult(emptyList(), 0, "No internet connection.")
+            return@withContext StudentImportResult(emptyList(), 0, "No internet connection.")
         } catch (e: IOException) {
-            return@withContext CsvImportResult(emptyList(), 0, e.message ?: "Couldn't reach Google Sheets.")
+            return@withContext StudentImportResult(emptyList(), 0, e.message ?: "Couldn't reach Google Sheets.")
         }
-        val result = try {
-            StudentCsvImporter.parse(bytes.inputStream())
-        } catch (e: Exception) {
-            return@withContext CsvImportResult(emptyList(), 0, "Couldn't read the sheet as a table.")
-        }
-        applyImport(result)
+        applyImport(StudentImporter.parse(bytes))
     }
 
     private fun download(url: String): ByteArray {
@@ -173,13 +183,15 @@ class StudentRepository(
             if (code !in 200..299) throw IOException("Google returned an error (HTTP $code). Try again later.")
             // A private sheet redirects to a sign-in page instead of failing.
             if (conn.contentType?.startsWith("text/html", ignoreCase = true) == true) throw IOException(notShared)
-            return conn.inputStream.use { it.readBytes() }
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (!XlsxReader.looksLikeXlsx(bytes)) throw IOException(notShared)
+            return bytes
         } finally {
             conn.disconnect()
         }
     }
 
-    private suspend fun applyImport(result: CsvImportResult): CsvImportResult {
+    private suspend fun applyImport(result: StudentImportResult): StudentImportResult {
         if (result.error != null) return result
 
         val existing = students.getAll().associateBy { it.studentId }

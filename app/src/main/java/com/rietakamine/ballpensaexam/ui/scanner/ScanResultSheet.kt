@@ -64,12 +64,13 @@ fun ScanResultSheet(
 
             SheetOverlayView(
                 imagePath = scan.imagePath,
-                template = result.template,
+                spec = result.spec,
                 grid = result.grid,
                 questionCount = result.questionCount,
                 answers = scan.answers,
                 key = result.key,
                 studentId = scan.studentId,
+                shaded = result.shaded,
             )
             TextButton(onClick = onOpenDetails) { Text("Open details and fix answers") }
         }

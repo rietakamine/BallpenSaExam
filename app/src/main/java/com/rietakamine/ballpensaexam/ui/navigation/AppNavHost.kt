@@ -11,7 +11,7 @@ import com.rietakamine.ballpensaexam.ui.exam.CreateExamScreen
 import com.rietakamine.ballpensaexam.ui.exam.ExamScreen
 import com.rietakamine.ballpensaexam.ui.home.HomeScreen
 import com.rietakamine.ballpensaexam.ui.keys.KeyEditorScreen
-import com.rietakamine.ballpensaexam.ui.keys.KeyEditorViewModel
+import com.rietakamine.ballpensaexam.ui.keys.ScannedKeyHandoff
 import com.rietakamine.ballpensaexam.ui.keys.KeyScanScreen
 import com.rietakamine.ballpensaexam.ui.keys.KeySetsScreen
 import com.rietakamine.ballpensaexam.ui.review.ReviewDetailScreen
@@ -94,12 +94,14 @@ fun AppNavHost() {
                 onScanKeySheet = { nav.navigate(Routes.keyScan(examId)) },
             )
         }
-        composable(Routes.KEY_SCAN, arguments = examArg) {
+        composable(Routes.KEY_SCAN, arguments = examArg) { entry ->
+            val examId = entry.arguments!!.getLong(Routes.ARG_EXAM_ID)
             KeyScanScreen(
                 onBack = nav::navigateUp,
                 onUse = { masks ->
-                    nav.previousBackStackEntry?.savedStateHandle?.set(KeyEditorViewModel.SCANNED_MASKS, masks)
-                    nav.navigateUp()
+                    ScannedKeyHandoff.offer(examId, masks.toList())
+                    // Back to the key editor that opened the scanner.
+                    if (!nav.popBackStack(Routes.KEY_EDITOR, inclusive = false)) nav.navigateUp()
                 },
             )
         }

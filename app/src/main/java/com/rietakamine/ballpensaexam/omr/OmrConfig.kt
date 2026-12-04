@@ -10,6 +10,13 @@ data class OmrConfig(
     val maxMarkerAreaFrac: Double = 0.004,
     val minSheetAreaFrac: Double = 0.20,
     val aspectTolerance: Double = 0.20,
+    /**
+     * Look for registration squares among outermost ink shapes only. A printed bubble ring is
+     * one shape, but its hollow centre is a second, inner outline that can look like a small
+     * square. On a busy sheet those can outnumber the real squares, and the size check then
+     * keeps the wrong ones and drops the real corners.
+     */
+    val outerMarkersOnly: Boolean = false,
 
     // Flattening
     /** How far (fraction of sheet width) a square may sit from its expected spot and still match. */
@@ -29,4 +36,20 @@ data class OmrConfig(
     val thresholdC: Double = 15.0,
     val markMinFill: Double = 0.45,
     val dominanceGap: Double = 0.25,
-)
+) {
+    companion object {
+        /**
+         * For CustomSheetLayout sheets: squares are bigger relative to the frame, the sheet may
+         * fill only a small part of the photo (a quarter-page sheet), and a tilted phone may
+         * stretch the aspect more.
+         */
+        fun forCustomSheet() = OmrConfig(
+            minMarkerAreaFrac = 0.00003,
+            maxMarkerAreaFrac = 0.01,
+            minSheetAreaFrac = 0.04,
+            aspectTolerance = 0.30,
+            markerMatchTolFrac = 0.05,
+            outerMarkersOnly = true,
+        )
+    }
+}

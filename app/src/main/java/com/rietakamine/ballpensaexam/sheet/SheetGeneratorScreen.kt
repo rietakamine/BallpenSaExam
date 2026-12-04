@@ -53,7 +53,11 @@ import com.rietakamine.ballpensaexam.domain.model.TemplateType
 import com.rietakamine.ballpensaexam.sheet.SheetLayout
 import com.rietakamine.ballpensaexam.sheet.SheetOptions
 import com.rietakamine.ballpensaexam.sheet.SheetPdfGenerator
+import com.rietakamine.ballpensaexam.omr.template.CustomSheetLayout
+import com.rietakamine.ballpensaexam.omr.template.CustomSheetRenderer
+import com.rietakamine.ballpensaexam.omr.template.CustomSheetSettings
 import com.rietakamine.ballpensaexam.omr.template.SheetTemplate
+import com.rietakamine.ballpensaexam.ui.common.CustomSheetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +73,9 @@ fun SheetGeneratorScreen(onBack: () -> Unit) {
     var template by rememberSaveable { mutableStateOf(TemplateType.ZIPGRADE) }
     var questionCount by rememberSaveable { mutableStateOf(20) }
     var choiceCount by rememberSaveable { mutableStateOf(4) }
+    var customIdDigits by rememberSaveable { mutableStateOf(5) }
+    var customKeyVersions by rememberSaveable { mutableStateOf(0) }
+    var customRows by rememberSaveable { mutableStateOf(10) }
     var busy by remember { mutableStateOf(false) }
 
     // Switching sheet type can lower the limits (60 -> 50 questions, A-E -> A-D), so clamp every read.
@@ -78,6 +85,17 @@ fun SheetGeneratorScreen(onBack: () -> Unit) {
     val effectiveChoices = choiceCount.coerceIn(SheetTemplate.MIN_CHOICES, maxChoices)
     val options = SheetOptions(template, effectiveQuestions, effectiveChoices)
 
+    // BSE sheets: the layout is rebuilt whenever an option changes; null for the fixed sheets.
+    val customSettings = CustomSheetSettings(
+        choices = effectiveChoices,
+        idDigits = customIdDigits,
+        keyVersions = customKeyVersions,
+        rowsPerBlock = customRows,
+    )
+    val customLayout = remember(template, effectiveQuestions, customSettings) {
+        if (template == TemplateType.CUSTOM) CustomSheetLayout(customSettings.toParams(effectiveQuestions)) else null
+    }
+
     val pdfGenerator = remember { SheetPdfGenerator() }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
@@ -85,7 +103,17 @@ fun SheetGeneratorScreen(onBack: () -> Unit) {
         if (uri != null) {
             busy = true
             scope.launch {
-                val result = withContext(Dispatchers.IO) { pdfGenerator.writeTo(context, uri, options) }
+                val result = withContext(Dispatchers.IO) {
+                    if (customLayout != null) {
+                        runCatching {
+                            val stream = context.contentResolver.openOutputStream(uri, "wt")
+                                ?: error("Could not open the destination file.")
+                            stream.use { CustomSheetRenderer.writePdf(customLayout, it) }
+                        }
+                    } else {
+                        pdfGenerator.writeTo(context, uri, options)
+                    }
+                }
                 busy = false
                 snackbar.showSnackbar(
                     result.fold(
@@ -152,6 +180,19 @@ fun SheetGeneratorScreen(onBack: () -> Unit) {
                 }
             }
 
+            // ---- Custom sheet options ----------------------------------------------
+            if (template == TemplateType.CUSTOM) {
+                CustomSheetOptions(
+                    settings = customSettings,
+                    showChoices = false,
+                    onChange = {
+                        customIdDigits = it.idDigits
+                        customKeyVersions = it.keyVersions
+                        customRows = it.rowsPerBlock
+                    },
+                )
+            }
+
             // ---- Questions ----------------------------------------------------------
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Questions (1\u2013$maxQuestions)", style = MaterialTheme.typography.titleMedium)
@@ -194,7 +235,7 @@ fun SheetGeneratorScreen(onBack: () -> Unit) {
             // ---- Preview ------------------------------------------------------------
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Preview", style = MaterialTheme.typography.titleMedium)
-                SheetPreview(options, pdfGenerator)
+                if (customLayout != null) CustomSheetPreview(customLayout) else SheetPreview(options, pdfGenerator)
             }
 
             Text(
@@ -231,24 +272,50 @@ private fun SheetPreview(options: SheetOptions, generator: SheetPdfGenerator) {
     }
 }
 
-private val SHEET_TYPES = listOf(TemplateType.ZIPGRADE, TemplateType.EVALBEE)
-private val QUICK_COUNTS = listOf(10, 20, 30, 40, 50, 60)
+/** Same drawing code and page fit as the PDF, so what shows here is what prints. */
+@Composable
+private fun CustomSheetPreview(layout: CustomSheetLayout) {
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(CustomSheetRenderer.PAGE_WIDTH_PT.toFloat() / CustomSheetRenderer.PAGE_HEIGHT_PT)
+            .background(Color.White)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        val canvas = drawContext.canvas.nativeCanvas
+        val s = size.width / CustomSheetRenderer.PAGE_WIDTH_PT
+        canvas.save()
+        canvas.scale(s, s)
+        canvas.translate(CustomSheetRenderer.PAGE_MARGIN_PT, CustomSheetRenderer.PAGE_MARGIN_PT)
+        CustomSheetRenderer.draw(canvas, layout, CustomSheetRenderer.fitScale(layout))
+        canvas.restore()
+    }
+}
+
+private val SHEET_TYPES = listOf(TemplateType.ZIPGRADE, TemplateType.EVALBEE, TemplateType.CUSTOM)
+private val QUICK_COUNTS = listOf(10, 20, 30, 40, 50, 60, 100)
 
 private fun TemplateType.styleName(): String = when (this) {
     TemplateType.ZIPGRADE -> "Standard (ZipGrade)"
     TemplateType.EVALBEE -> "Compact (EvalBee)"
+    TemplateType.CUSTOM -> "BSE"
 }
 
 private fun TemplateType.styleSummary(): String = when (this) {
     TemplateType.ZIPGRADE -> "Up to 50 questions, A\u2013C, A\u2013D or A\u2013E, with a version strip"
     TemplateType.EVALBEE -> "Up to 60 questions, A\u2013C, A\u2013D or A\u2013E, fits more per page"
+    TemplateType.CUSTOM -> "Up to 100 questions; any ID length is accepted. Choose the ID columns and version strip. Short quizzes print small"
 }
 
 private fun choiceLabel(count: Int): String = "A\u2013${'A' + (count - 1)}"
 
 private fun suggestedFileName(template: TemplateType, questionCount: Int, choiceCount: Int): String {
     val slug = "answer-sheet"
-    val style = if (template == TemplateType.EVALBEE) "evalbee" else "zipgrade"
+    val style = when (template) {
+        TemplateType.EVALBEE -> "evalbee"
+        TemplateType.CUSTOM -> "bse"
+        TemplateType.ZIPGRADE -> "zipgrade"
+    }
     val letters = "abcde".take(choiceCount)
     return "$slug-$style-${questionCount}q-$letters.pdf"
 }

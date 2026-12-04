@@ -64,3 +64,14 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_exams_subjectId ON exams(subjectId)")
     }
 }
+
+/** v6 -> v7: custom answer sheets. Settings live on the exam; all NULL for the fixed templates. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE exams ADD COLUMN customChoices INTEGER")
+        db.execSQL("ALTER TABLE exams ADD COLUMN customIdDigits INTEGER")
+        db.execSQL("ALTER TABLE exams ADD COLUMN customIdMinDigits INTEGER")
+        db.execSQL("ALTER TABLE exams ADD COLUMN customKeyVersions INTEGER")
+        db.execSQL("ALTER TABLE exams ADD COLUMN customRowsPerBlock INTEGER")
+    }
+}

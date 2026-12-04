@@ -106,5 +106,7 @@ object SheetLayout {
     fun build(options: SheetOptions): SheetPlan = when (options.template) {
         TemplateType.ZIPGRADE -> StandardSheetLayout.build(options)
         TemplateType.EVALBEE -> CompactSheetLayout.build(options)
+        // Custom sheets are drawn by CustomSheetRenderer, not by this fixed-layout path.
+        TemplateType.CUSTOM -> error("CUSTOM sheets use CustomSheetLayout / CustomSheetRenderer")
     }
 }

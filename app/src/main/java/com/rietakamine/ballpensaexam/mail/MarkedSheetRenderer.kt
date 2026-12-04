@@ -12,11 +12,10 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.rietakamine.ballpensaexam.domain.model.AnswerKey
-import com.rietakamine.ballpensaexam.domain.model.TemplateType
 import com.rietakamine.ballpensaexam.omr.OmrConfig
 import com.rietakamine.ballpensaexam.omr.OmrEngine
 import com.rietakamine.ballpensaexam.omr.template.WarpGeometry
-import com.rietakamine.ballpensaexam.omr.template.spec
+import com.rietakamine.ballpensaexam.omr.template.TemplateSpec
 import com.rietakamine.ballpensaexam.ui.review.drawSheetOverlay
 import java.io.ByteArrayOutputStream
 
@@ -25,7 +24,7 @@ class MarkedSheetRenderer(private val engine: OmrEngine) {
 
     fun render(
         imagePath: String,
-        template: TemplateType,
+        spec: TemplateSpec,
         questionCount: Int,
         answers: List<Int>,
         key: AnswerKey,
@@ -33,9 +32,8 @@ class MarkedSheetRenderer(private val engine: OmrEngine) {
     ): ByteArray? {
         val base = BitmapFactory.decodeFile(imagePath) ?: return null
         try {
-            val spec = template.spec()
-            val geometry = WarpGeometry(spec, OmrConfig().warpWidth)
-            val grid = engine.locateGrid(base, template, questionCount)
+            val geometry = WarpGeometry(spec, spec.warpWidth ?: OmrConfig().warpWidth)
+            val analysis = engine.analyze(base, spec, questionCount)
 
             val image = ImageBitmap(base.width, base.height)
             val canvas = Canvas(image)
@@ -45,7 +43,8 @@ class MarkedSheetRenderer(private val engine: OmrEngine) {
                 Size(base.width.toFloat(), base.height.toFloat()),
             ) {
                 drawSheetOverlay(
-                    spec, geometry, grid, questionCount, answers, key, studentId,
+                    spec, geometry, analysis.grid, questionCount, answers, key, studentId,
+                    shaded = analysis.shaded,
                     showGrid = false, showMarkers = false,
                 )
             }

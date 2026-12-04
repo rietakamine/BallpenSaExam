@@ -19,10 +19,16 @@ class BubbleReader(private val config: OmrConfig) {
         val studentId: String?,
         val idHasProblem: Boolean,
         val keyVersion: Int?,
+        val shaded: ShadedMarks,
     )
 
     /** [bin] = binarized flat sheet (ink = 255), [grid] = located bubble centres. */
-    fun read(bin: Mat, grid: ResolvedGrid, idRowDigits: List<Int>): Reading = withMats {
+    fun read(
+        bin: Mat,
+        grid: ResolvedGrid,
+        idRowDigits: List<Int>,
+        idMinDigits: Int = grid.idColumns.size,
+    ): Reading = withMats {
         val ir = (grid.radius * config.innerRadiusFactor).roundToInt().coerceAtLeast(2)
         val size = 2 * ir + 1
         val mask = Mat.zeros(size, size, CvType.CV_8UC1).track()
@@ -35,19 +41,48 @@ class BubbleReader(private val config: OmrConfig) {
         val answers = fills.map(::decide)
 
         val picks = grid.idColumns.map { column -> decide(column.map(::fill)) }
-        val allBlank = picks.all { it == AnswerMark.BLANK }
-        val idText = picks.map { if (it >= 0) ('0' + idRowDigits[it]) else '?' }.joinToString("")
+        val id = readId(picks, idRowDigits, idMinDigits)
 
-        val versionPick =
-            if (grid.keyVersion.isEmpty()) AnswerMark.BLANK else decide(grid.keyVersion.map(::fill))
+        val versionFills = grid.keyVersion.map(::fill)
+        val versionPick = if (versionFills.isEmpty()) AnswerMark.BLANK else decide(versionFills)
+
+        fun mask(row: List<Double>) =
+            row.foldIndexed(0) { i, m, f -> if (f >= config.markMinFill) m or (1 shl i) else m }
+        val shaded = ShadedMarks(
+            questions = fills.map(::mask),
+            idColumns = grid.idColumns.map { column -> mask(column.map(::fill)) },
+            keyVersion = mask(versionFills),
+        )
 
         Reading(
             answers = answers,
             fills = fills,
-            studentId = if (allBlank) null else idText,
-            idHasProblem = allBlank || '?' in idText,
+            studentId = id.text,
+            idHasProblem = id.hasProblem,
             keyVersion = versionPick.takeIf { it >= 0 },
+            shaded = shaded,
         )
+    }
+
+    private class IdReading(val text: String?, val hasProblem: Boolean)
+
+    /**
+     * Digit per column. When [minDigits] is below the column count, blank columns are allowed
+     * at the left or right end only (a short ID); a blank in the middle is still a problem.
+     * No columns at all (sheet without an ID grid) is not a problem, just no ID.
+     */
+    private fun readId(picks: List<Int>, rowDigits: List<Int>, minDigits: Int): IdReading {
+        if (picks.isEmpty()) return IdReading(null, false)
+        if (picks.all { it == AnswerMark.BLANK }) return IdReading(null, true)
+
+        val first = picks.indexOfFirst { it != AnswerMark.BLANK }
+        val last = picks.indexOfLast { it != AnswerMark.BLANK }
+        val lenient = minDigits < picks.size
+        val range = if (lenient) first..last else picks.indices
+        val text = range.map { i -> picks[i].let { if (it >= 0) '0' + rowDigits[it] else '?' } }
+            .joinToString("")
+        val tooShort = text.length < minDigits
+        return IdReading(text, '?' in text || tooShort)
     }
 
     private fun fillRatio(bin: Mat, mask: Mat, ir: Int, centre: Pt): Double {

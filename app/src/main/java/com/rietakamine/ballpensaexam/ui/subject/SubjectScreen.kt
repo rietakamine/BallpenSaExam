@@ -19,6 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.data.local.relation.ExamListItem
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
 import com.rietakamine.ballpensaexam.ui.common.NameDialog
+import com.rietakamine.ballpensaexam.ui.common.sheetName
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,7 +119,7 @@ private fun ExamCard(item: ExamListItem, onClick: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(item.exam.name, style = MaterialTheme.typography.titleMedium)
             Text(
-                "${item.exam.template.displayName} • ${item.exam.questionCount} questions",
+                "${item.exam.template.sheetName()} • ${item.exam.questionCount} questions",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(

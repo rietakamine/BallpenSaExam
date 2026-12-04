@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import com.rietakamine.ballpensaexam.omr.template.KeyShading
 import java.io.IOException
 import java.io.OutputStream
 
@@ -19,13 +20,13 @@ import java.io.OutputStream
  */
 class SheetPdfGenerator {
 
-    fun write(options: SheetOptions, out: OutputStream) {
+    fun write(options: SheetOptions, out: OutputStream, shading: KeyShading? = null) {
         val plan = SheetLayout.build(options)
         val doc = PdfDocument()
         try {
             val info = PdfDocument.PageInfo.Builder(plan.page.widthPt, plan.page.heightPt, 1).create()
             val page = doc.startPage(info)
-            draw(page.canvas, plan)
+            draw(page.canvas, plan, shading)
             doc.finishPage(page)
             doc.writeTo(out)
         } finally {
@@ -41,7 +42,7 @@ class SheetPdfGenerator {
     }
 
     /** Draws the whole sheet in PDF points. The UI preview calls this too, so preview = print. */
-    fun draw(canvas: Canvas, plan: SheetPlan) {
+    fun draw(canvas: Canvas, plan: SheetPlan, shading: KeyShading? = null) {
         val page = plan.page
         canvas.save()
         canvas.translate(page.offsetX.toFloat(), page.offsetY.toFloat())
@@ -65,6 +66,18 @@ class SheetPdfGenerator {
         val outline = plan.bubbleOutlineRadius.toFloat()
         for (b in plan.bubbles) {
             canvas.drawCircle(b.centre.x.toFloat(), b.centre.y.toFloat(), outline, stroke)
+        }
+
+        // Answer key sheet: fill the key's bubbles.
+        if (shading != null) {
+            for (b in plan.bubbles) {
+                val marked = when (b.kind) {
+                    BubbleKind.ANSWER -> shading.isMarked(b.row, b.column)
+                    BubbleKind.VERSION -> shading.versionIndex == b.row
+                    BubbleKind.STUDENT_ID -> false
+                }
+                if (marked) canvas.drawCircle(b.centre.x.toFloat(), b.centre.y.toFloat(), outline * 0.92f, fill)
+            }
         }
 
         for (r in plan.rects) {

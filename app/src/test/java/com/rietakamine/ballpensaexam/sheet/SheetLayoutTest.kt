@@ -2,18 +2,26 @@ package com.rietakamine.ballpensaexam.sheet
 
 import com.rietakamine.ballpensaexam.domain.model.TemplateType
 import com.rietakamine.ballpensaexam.omr.template.CompactSheetTemplate
+import com.rietakamine.ballpensaexam.omr.template.CustomSheetLayout
+import com.rietakamine.ballpensaexam.omr.template.CustomSheetParams
+import com.rietakamine.ballpensaexam.omr.template.CustomSheetSettings
 import com.rietakamine.ballpensaexam.omr.template.EvalBeeTemplate
+import com.rietakamine.ballpensaexam.omr.template.KeyShading
 import com.rietakamine.ballpensaexam.omr.template.Pt
 import com.rietakamine.ballpensaexam.omr.template.SheetTemplate
 import com.rietakamine.ballpensaexam.omr.template.TemplateSpec
 import com.rietakamine.ballpensaexam.omr.template.ZipGradeTemplate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Local JVM test. It never touches PdfDocument: it checks the plan the PDF is drawn from,
  * against the scanner's own TemplateSpec objects, which is exactly what the scanner reads.
+ *
+ * The fixed sheets (standard, compact) go through SheetLayout. The BSE sheet (TemplateType.CUSTOM)
+ * has no fixed spec and is drawn by CustomSheetRenderer, so it is covered separately at the end.
  *
  * Put this at app/src/test/java/com/rietakamine/ballpensaexam/sheet/SheetLayoutTest.kt.
  */
@@ -23,6 +31,9 @@ class SheetLayoutTest {
 
     private val standard = TemplateType.ZIPGRADE
     private val compact = TemplateType.EVALBEE
+
+    /** Sheets with a fixed layout. CUSTOM (BSE) is sized per exam and is tested separately. */
+    private val fixedTemplates = listOf(standard, compact)
 
     private fun specOf(t: TemplateType): TemplateSpec =
         if (t == compact) EvalBeeTemplate.spec else ZipGradeTemplate.spec
@@ -69,7 +80,7 @@ class SheetLayoutTest {
 
     @Test
     fun everyQuestionCountMatchesScanner() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val spec = specOf(t)
             for (n in 1..t.maxQuestions) {
                 val drawn = SheetLayout.build(SheetOptions(t, n)).answerBubbles
@@ -81,7 +92,7 @@ class SheetLayoutTest {
 
     @Test
     fun fifteenQuestionSheetIsFirstFifteenRowsOfTwenty() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val fifteen = SheetLayout.build(SheetOptions(t, 15)).answerBubbles
             val firstFifteenOfTwenty = SheetLayout.build(SheetOptions(t, 20)).answerBubbles.filter { it.row < 15 }
             assertEquals(firstFifteenOfTwenty, fifteen)
@@ -133,7 +144,7 @@ class SheetLayoutTest {
 
     @Test
     fun allRegistrationSquaresAreAlwaysPrinted() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val spec = specOf(t)
             for (n in intArrayOf(1, 10, 15, 20, t.maxQuestions)) {
                 val markers = SheetLayout.build(SheetOptions(t, n)).markers
@@ -150,7 +161,7 @@ class SheetLayoutTest {
 
     @Test
     fun studentIdGridsMatchScanner() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val ids = SheetLayout.build(SheetOptions(t, 10)).bubbles.filter { it.kind == BubbleKind.STUDENT_ID }
             assertEquals(50, ids.size)
             for (b in ids) assertEquals(specOf(t).idColumns[b.column][b.row], b.centre)
@@ -196,7 +207,7 @@ class SheetLayoutTest {
 
     @Test
     fun pagesAreA4() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val page = SheetLayout.build(SheetOptions(t, 10)).page
             assertEquals(595, page.widthPt)
             assertEquals(842, page.heightPt)
@@ -205,7 +216,7 @@ class SheetLayoutTest {
 
     @Test
     fun contentStaysInsideA4MarginsAndIsCentred() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val plan = SheetLayout.build(SheetOptions(t, 10))
             val c = plan.content
             val topLeft = plan.page.toPage(Pt(c.left, c.top))
@@ -223,7 +234,7 @@ class SheetLayoutTest {
 
     @Test
     fun everyPrintedShapeLiesInsideItsContentBox() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val plan = SheetLayout.build(SheetOptions(t, t.maxQuestions))
             val c = plan.content
             for (m in plan.markers) {
@@ -241,7 +252,7 @@ class SheetLayoutTest {
 
     @Test
     fun uniformScaleKeepsTheScannersAspectRatio() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             val spec = specOf(t)
             val page = SheetLayout.build(SheetOptions(t, 10)).page
             val tl = page.toPage(spec.corners[0])
@@ -253,8 +264,102 @@ class SheetLayoutTest {
 
     @Test
     fun everySheetCarriesThePrintNote() {
-        for (t in TemplateType.values()) {
+        for (t in fixedTemplates) {
             assertTrue(SheetLayout.build(SheetOptions(t, 20)).texts.any { it.text == SheetLayout.PRINT_NOTE })
+        }
+    }
+
+    // ---- BSE (TemplateType.CUSTOM) -------------------------------------------------------
+
+    @Test
+    fun fixedLayoutRefusesTheBseSheet() {
+        var refused = false
+        try {
+            SheetLayout.build(SheetOptions(TemplateType.CUSTOM, questionCount = 10, choiceCount = 4))
+        } catch (e: IllegalStateException) {
+            refused = true
+        }
+        assertTrue(refused)
+    }
+
+    @Test
+    fun bseSheetAlwaysAcceptsAnyIdLength() {
+        for (digits in intArrayOf(2, 3, 4, 5)) {
+            val spec = CustomSheetLayout(CustomSheetParams(questions = 20, choices = 4, idDigits = digits)).spec
+            assertEquals("$digits columns", digits, spec.idColumns.size)
+            assertEquals("$digits columns accept 1 digit", 1, spec.idMinDigits)
+        }
+    }
+
+    @Test
+    fun bseSheetIgnoresAnOldFullLengthIdSetting() {
+        // Exams saved before the "shortest ID" option was removed stored the full length.
+        val spec = CustomSheetLayout(CustomSheetParams(questions = 20, choices = 4, idDigits = 5, idMinDigits = 5)).spec
+        assertEquals(1, spec.idMinDigits)
+    }
+
+    @Test
+    fun bseSheetWithoutIdGridHasNoIdColumns() {
+        val spec = CustomSheetLayout(CustomSheetParams(questions = 10, choices = 4, idDigits = 0)).spec
+        assertTrue(spec.idColumns.isEmpty())
+        assertEquals(0, spec.idMinDigits)
+    }
+
+    @Test
+    fun bseSettingsAlwaysProduceAnyLengthParams() {
+        for (digits in intArrayOf(0, 2, 3, 4, 5)) {
+            val settings = CustomSheetSettings(choices = 4, idDigits = digits)
+            assertEquals(if (digits == 0) 0 else 1, settings.toParams(20).idMinDigits)
+            assertEquals(digits, settings.withIdDigits(digits).idDigits)
+        }
+        // A stale value passed by older callers changes nothing.
+        assertEquals(1, CustomSheetSettings(idDigits = 5, idMinDigits = 5).toParams(20).idMinDigits)
+    }
+
+    @Test
+    fun bseSheetHasOneBubbleRowPerQuestionAndChoice() {
+        val spec = CustomSheetLayout(CustomSheetParams(questions = 37, choices = 5, idDigits = 4)).spec
+        assertEquals(37, spec.questions.size)
+        assertTrue(spec.questions.all { it.size == 5 })
+    }
+
+    // ---- Answer key sheets ---------------------------------------------------------------
+
+    @Test
+    fun keyShadingMarksTheRightBubbles() {
+        // Q1 = A, Q2 = B or D (either accepted), Q3 blank.
+        val shading = KeyShading(masks = listOf(0b0001, 0b1010, 0), versionIndex = 1)
+        assertTrue(shading.isMarked(0, 0))
+        assertFalse(shading.isMarked(0, 1))
+        assertTrue(shading.isMarked(1, 1))
+        assertTrue(shading.isMarked(1, 3))
+        assertFalse(shading.isMarked(1, 0))
+        for (c in 0..4) assertFalse(shading.isMarked(2, c))
+    }
+
+    @Test
+    fun keyShadingIgnoresQuestionsPastTheKey() {
+        val shading = KeyShading(masks = listOf(0b0001))
+        assertFalse(shading.isMarked(5, 0))
+        assertFalse(shading.isMarked(-1, 0))
+    }
+
+    @Test
+    fun everyKeyShadingTargetExistsOnTheFixedSheets() {
+        // What the key sheet fills must be a bubble that is actually printed (and that the scanner reads).
+        for (t in fixedTemplates) {
+            val plan = SheetLayout.build(SheetOptions(t, 20))
+            val shading = KeyShading(masks = List(20) { 1 shl (it % plan.options.choiceCount) }, versionIndex = 0)
+            val filled = plan.bubbles.filter {
+                when (it.kind) {
+                    BubbleKind.ANSWER -> shading.isMarked(it.row, it.column)
+                    BubbleKind.VERSION -> shading.versionIndex == it.row
+                    BubbleKind.STUDENT_ID -> false
+                }
+            }
+            val answers = filled.filter { it.kind == BubbleKind.ANSWER }
+            assertEquals("$t one filled bubble per question", 20, answers.size)
+            if (t == standard) assertEquals(1, filled.count { it.kind == BubbleKind.VERSION })
         }
     }
 }

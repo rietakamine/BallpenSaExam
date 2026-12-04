@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.rietakamine.ballpensaexam.data.local.AppDatabase
 import com.rietakamine.ballpensaexam.data.local.entity.ExamEntity
 import com.rietakamine.ballpensaexam.data.local.entity.KeySetEntity
+import com.rietakamine.ballpensaexam.data.local.entity.keyVersionChoices
 import com.rietakamine.ballpensaexam.data.local.relation.ExamListItem
 import kotlinx.coroutines.flow.Flow
 
@@ -31,7 +32,7 @@ class ExamRepository(private val db: AppDatabase) {
             KeySetEntity(
                 examId = id,
                 name = "Key A",
-                versionIndex = if (exam.template.keyVersionChoices > 0) 0 else null,
+                versionIndex = if (exam.keyVersionChoices > 0) 0 else null,
                 position = 0,
             )
         )

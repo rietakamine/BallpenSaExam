@@ -30,7 +30,10 @@ import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
 import kotlinx.coroutines.launch
 
-private val CSV_MIME_TYPES = arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")
+private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+private val IMPORT_MIME_TYPES = arrayOf(
+    XLSX_MIME, "text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream",
+)
 
 private class StudentDialogState(val editing: StudentEntity?, val sectionIds: Set<Long> = emptySet())
 
@@ -54,10 +57,21 @@ fun RosterScreen(
     var showSheetDialog by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importCsv(uri)
+        if (uri != null) vm.importFile(uri)
     }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.exportCsv(uri)
+    }
+    val exportXlsxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XLSX_MIME)) { uri ->
+        if (uri != null) vm.exportXlsx(uri)
+    }
+    var exportMenu by remember { mutableStateOf(false) }
+    fun exportBaseName(): String {
+        val only = state.filter as? SectionFilter.Only
+        val label = only?.let { f -> state.sections.firstOrNull { it.section.id == f.sectionId }?.section?.name }
+        return (label ?: if (state.filter == SectionFilter.Unassigned) "no_section" else "all")
+            .filter { it.isLetterOrDigit() || it == ' ' || it == '_' }
+            .trim().replace(' ', '_').ifEmpty { "all" }
     }
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); vm.messageShown() }
@@ -77,9 +91,9 @@ fun RosterScreen(
                         IconButton(onClick = { importMenu = true }) { Icon(Icons.Default.UploadFile, "Import or sync") }
                         DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Import CSV file") },
+                                text = { Text("Import Excel / CSV file") },
                                 leadingIcon = { Icon(Icons.Default.UploadFile, null) },
-                                onClick = { importMenu = false; picker.launch(CSV_MIME_TYPES) },
+                                onClick = { importMenu = false; picker.launch(IMPORT_MIME_TYPES) },
                             )
                             if (sheetLink.isNotBlank()) {
                                 DropdownMenuItem(
@@ -96,17 +110,21 @@ fun RosterScreen(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            val only = state.filter as? SectionFilter.Only
-                            val label = only?.let { f -> state.sections.firstOrNull { it.section.id == f.sectionId }?.section?.name }
-                            val base = (label ?: if (state.filter == SectionFilter.Unassigned) "no_section" else "all")
-                                .filter { it.isLetterOrDigit() || it == ' ' || it == '_' }
-                                .trim().replace(' ', '_').ifEmpty { "all" }
-                            exportLauncher.launch("students_$base.csv")
-                        },
-                        enabled = state.visible.isNotEmpty(),
-                    ) { Icon(Icons.Default.FileDownload, "Export students") }
+                    Box {
+                        IconButton(onClick = { exportMenu = true }, enabled = state.visible.isNotEmpty()) {
+                            Icon(Icons.Default.FileDownload, "Export students")
+                        }
+                        DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Excel workbook (one tab per section)") },
+                                onClick = { exportMenu = false; exportXlsxLauncher.launch("students_${exportBaseName()}.xlsx") },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("CSV file") },
+                                onClick = { exportMenu = false; exportCsvLauncher.launch("students_${exportBaseName()}.csv") },
+                            )
+                        }
+                    }
                     IconButton(onClick = { confirmClear = true }, enabled = state.totalCount > 0) {
                         Icon(Icons.Default.DeleteSweep, "Remove all students")
                     }
@@ -155,9 +173,10 @@ fun RosterScreen(
                 Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(
                         if (state.totalCount == 0) {
-                            "Add students with the button below, or import a CSV with the columns:\n\n" +
+                            "Add students with the button below, or import an Excel / Google Sheet / CSV file with the columns:\n\n" +
                                     "StudentID, Name, Email, Section\n\n" +
-                                    "(RollID works instead of StudentID. Section is optional; for several sections, separate them with ; like Newton; Einstein.)"
+                                    "(RollID works instead of StudentID. Section is optional; for several sections, separate them with ; like Newton; Einstein. " +
+                                    "With several tabs, a tab without a Section column counts as a section named after the tab.)"
                         } else "No students in this section yet.",
                         textAlign = TextAlign.Center,
                     )
@@ -254,9 +273,10 @@ private fun SheetLinkDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Use the same columns as the CSV: StudentID, Name, Email, Section. " +
+                    "Use the columns StudentID, Name, Email and optionally Section. " +
                         "In Google Sheets tap Share and set General access to \"Anyone with the link\" (Viewer). " +
-                        "To use another tab, open it first and copy the link from there.",
+                        "Every tab is read: a tab without a Section column becomes a section named after the tab. " +
+                        "Tabs without these columns (notes, instructions) and hidden tabs are skipped.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {

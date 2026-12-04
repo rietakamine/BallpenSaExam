@@ -1,25 +1,49 @@
 package com.rietakamine.ballpensaexam.ui.keys
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Camera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.domain.QuestionSet
 import com.rietakamine.ballpensaexam.domain.key.KeyParser
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
+import com.rietakamine.ballpensaexam.ui.scanner.Accent
+import com.rietakamine.ballpensaexam.ui.scanner.Amber
 import com.rietakamine.ballpensaexam.ui.scanner.CameraPermissionGate
+import com.rietakamine.ballpensaexam.ui.scanner.CaptureOptionsRow
+import com.rietakamine.ballpensaexam.ui.scanner.FlashPill
+import com.rietakamine.ballpensaexam.ui.scanner.GlassButton
+import com.rietakamine.ballpensaexam.ui.scanner.OptionPill
+import com.rietakamine.ballpensaexam.ui.scanner.ShutterButton
 import com.rietakamine.ballpensaexam.ui.scanner.SheetCamera
+import com.rietakamine.ballpensaexam.ui.scanner.SideAction
+import com.rietakamine.ballpensaexam.ui.scanner.StatusPill
+import com.rietakamine.ballpensaexam.ui.scanner.nextFlashMode
+import com.rietakamine.ballpensaexam.ui.scanner.decodePickedImage
 import kotlinx.coroutines.delay
 
+/** Same look and controls as the exam scanner, for reading an answer key from a filled-in sheet. */
 @Composable
 fun KeyScanScreen(
     onBack: () -> Unit,
@@ -29,6 +53,12 @@ fun KeyScanScreen(
     CameraPermissionGate(onDenied = onBack) {
         val state by vm.state.collectAsStateWithLifecycle()
         val detection by vm.detection.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        val hasFlash = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) vm.onImagePicked(uri) { context.decodePickedImage(it) }
+        }
+        var openPill by remember { mutableStateOf<OptionPill?>(null) }
 
         LaunchedEffect(state.message) {
             if (state.message != null) {
@@ -37,49 +67,123 @@ fun KeyScanScreen(
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
+        val canShoot = state.spec != null && !state.busy && state.preview == null
+        val seen = detection?.markers?.size ?: 0
+        val statusText = when {
+            state.busy -> "Processing…"
+            state.spec == null -> "Loading the sheet…"
+            state.locked && state.autoCapture && state.holdProgress > 0f -> "Hold steady…"
+            state.locked && state.autoCapture -> "Sheet detected"
+            state.locked -> "Sheet detected · tap to scan"
+            else -> "Fit all 4 corner squares in view"
+        }
+        val statusColor = when {
+            state.locked -> Accent
+            seen > 0 && !state.busy -> Amber
+            else -> Color.White
+        }
+
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
             SheetCamera(
-                template = state.template,
+                spec = state.spec,
                 detection = detection,
                 onDetection = vm::onDetection,
                 captureRequests = vm.captureRequests,
                 onPhoto = vm::onPhoto,
                 onCaptureFailed = vm::onCaptureFailed,
+                flashMode = state.flashMode,
+                showDots = state.showDots,
+                showLines = state.showLines,
                 modifier = Modifier.fillMaxSize(),
             )
-            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(170.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)))
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+            )
+
+            // ---- Top: back, title, flash, status ----
+            Column(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    GlassButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(
+                            "Scan key sheet",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            state.examName.ifEmpty { "Answer key" },
+                            color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text("Scan key sheet", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    if (hasFlash) FlashPill(state.flashMode) { vm.setFlashMode(state.flashMode.nextFlashMode()) }
                 }
-                Text(
-                    when {
-                        state.locked && state.holdProgress > 0f -> "Hold steady…"
-                        state.locked -> "Sheet locked"
-                        else -> "Fit all 4 outer corner squares."
-                    },
-                    color = Color.White,
-                    modifier = Modifier.padding(start = 16.dp),
-                )
-                if (state.locked) {
-                    LinearProgressIndicator(
-                        progress = { state.holdProgress },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
+
+                StatusPill(statusText, statusColor, working = state.busy)
+
                 state.message?.let {
-                    Card(Modifier.padding(top = 8.dp)) { Text(it, Modifier.padding(12.dp)) }
+                    Box(
+                        Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xE61E1E1E))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    }
                 }
             }
-            FilledIconButton(
-                onClick = vm::onShutterPressed,
-                enabled = !state.busy && state.preview == null && state.template != null,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp).size(72.dp),
+
+            // ---- Bottom: options (scroll sideways), then upload and shutter ----
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (state.busy) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White)
-                else Icon(Icons.Default.Camera, "Scan", Modifier.size(36.dp))
+                CaptureOptionsRow(
+                    autoCapture = state.autoCapture,
+                    onAuto = vm::setAutoCapture,
+                    holdMillis = state.holdMillis,
+                    onHold = vm::setHoldMillis,
+                    showDots = state.showDots,
+                    onDots = vm::setShowDots,
+                    showLines = state.showLines,
+                    onLines = vm::setShowLines,
+                    openPill = openPill,
+                    onOpenPill = { openPill = it },
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    SideAction(
+                        icon = { Icon(Icons.Default.PhotoLibrary, "Upload", tint = Color.White) },
+                        label = "Upload",
+                        enabled = canShoot,
+                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    )
+                    ShutterButton(
+                        enabled = canShoot,
+                        busy = state.busy,
+                        progress = if (state.autoCapture) state.holdProgress else 0f,
+                        onClick = vm::onShutterPressed,
+                    )
+                    // Keeps the shutter centred, the same width as the Upload button.
+                    Spacer(Modifier.width(72.dp))
+                }
             }
         }
 

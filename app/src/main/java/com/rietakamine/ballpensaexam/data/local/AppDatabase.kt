@@ -12,7 +12,7 @@ import com.rietakamine.ballpensaexam.data.local.entity.*
         ClassSectionEntity::class, StudentEntity::class, StudentSectionEntity::class, ScanEntity::class,
         SubjectEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

@@ -1,5 +1,6 @@
 package com.rietakamine.ballpensaexam.ui.review
 
+import com.rietakamine.ballpensaexam.data.local.entity.sheetSpec
 import android.graphics.BitmapFactory
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -17,6 +18,8 @@ import com.rietakamine.ballpensaexam.domain.scoring.GradingSetup
 import com.rietakamine.ballpensaexam.domain.scoring.ScoreReport
 import com.rietakamine.ballpensaexam.omr.OmrEngine
 import com.rietakamine.ballpensaexam.omr.ResolvedGrid
+import com.rietakamine.ballpensaexam.omr.ShadedMarks
+import com.rietakamine.ballpensaexam.omr.SheetAnalysis
 import com.rietakamine.ballpensaexam.ui.navigation.Routes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +39,7 @@ data class ScanDetailUi(
     val report: ScoreReport,
     val student: StudentEntity?,
     val grid: ResolvedGrid,
+    val shaded: ShadedMarks,
 )
 
 class ReviewDetailViewModel(
@@ -48,17 +52,17 @@ class ReviewDetailViewModel(
 ) : ViewModel() {
     private val scanId: Long = checkNotNull(savedState[Routes.ARG_SCAN_ID])
 
-    private var gridCache: Pair<String, ResolvedGrid>? = null
+    private var analysisCache: Pair<String, SheetAnalysis>? = null
 
-    private suspend fun gridFor(scan: ScanEntity, exam: ExamEntity): ResolvedGrid? {
-        gridCache?.takeIf { it.first == scan.imagePath }?.let { return it.second }
-        val grid = withContext(Dispatchers.Default) {
+    private suspend fun analysisFor(scan: ScanEntity, exam: ExamEntity): SheetAnalysis? {
+        analysisCache?.takeIf { it.first == scan.imagePath }?.let { return it.second }
+        val analysis = withContext(Dispatchers.Default) {
             BitmapFactory.decodeFile(scan.imagePath)?.let { bmp ->
-                try { engine.locateGrid(bmp, exam.template, exam.questionCount) } finally { bmp.recycle() }
+                try { engine.analyze(bmp, exam.sheetSpec(), exam.questionCount) } finally { bmp.recycle() }
             }
         } ?: return null
-        gridCache = scan.imagePath to grid
-        return grid
+        analysisCache = scan.imagePath to analysis
+        return analysis
     }
 
     val ui: StateFlow<ScanDetailUi?> = scanRepo.observeScan(scanId)
@@ -66,7 +70,7 @@ class ReviewDetailViewModel(
         .mapNotNull { scan ->
             val exam = examRepo.getExam(scan.examId) ?: return@mapNotNull null
             val setup = grading.loadSetup(scan.examId) ?: return@mapNotNull null
-            val grid = gridFor(scan, exam) ?: return@mapNotNull null
+            val analysis = analysisFor(scan, exam) ?: return@mapNotNull null
             val keySetId = setup.keySets.firstOrNull { it.id == scan.keySetId }?.id ?: setup.defaultKeySetId
             ScanDetailUi(
                 scan = scan,
@@ -75,7 +79,8 @@ class ReviewDetailViewModel(
                 key = setup.key(keySetId),
                 report = setup.report(scan.answers, keySetId),
                 student = scan.studentId?.let { studentRepo.findByStudentId(it) },
-                grid = grid,
+                grid = analysis.grid,
+                shaded = analysis.shaded,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

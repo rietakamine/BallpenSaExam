@@ -7,7 +7,7 @@ import com.rietakamine.ballpensaexam.data.local.entity.ClassSectionEntity
 import com.rietakamine.ballpensaexam.data.local.entity.StudentEntity
 import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
 import com.rietakamine.ballpensaexam.data.local.relation.StudentWithSection
-import com.rietakamine.ballpensaexam.data.csv.CsvImportResult
+import com.rietakamine.ballpensaexam.data.importer.StudentImportResult
 import com.rietakamine.ballpensaexam.data.repository.StudentRepository
 import com.rietakamine.ballpensaexam.data.settings.StudentSyncStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,19 +71,24 @@ class RosterViewModel(
     fun setFilter(f: SectionFilter) { filter.value = f }
     fun messageShown() { _message.value = null }
 
-    fun importCsv(uri: Uri) {
+    /** An Excel workbook (all tabs) or a CSV file. */
+    fun importFile(uri: Uri) {
         viewModelScope.launch {
-            _message.value = summary("Imported", repo.importCsv(uri))
+            _message.value = summary("Imported", repo.importFile(uri))
         }
     }
 
-    private fun summary(verb: String, result: CsvImportResult): String = result.error ?: buildString {
+    private fun summary(verb: String, result: StudentImportResult): String = result.error ?: buildString {
         append("$verb ${result.students.size} students")
+        val read = result.tabs.count { it.problem == null }
+        if (result.tabs.size > 1) append(" from $read tab(s)")
         val sectionCount = result.students.flatMap { s -> s.sectionNames.map { it.lowercase() } }.distinct().size
         if (sectionCount > 0) append(" in $sectionCount section(s)")
         val noEmail = result.students.count { it.email.isBlank() }
         if (result.skippedRows > 0) append(", skipped ${result.skippedRows} incomplete rows")
         if (noEmail > 0) append(", $noEmail without an email")
+        val skippedTabs = result.tabs.filter { it.problem != null }.map { it.name }
+        if (skippedTabs.isNotEmpty()) append(". Skipped tab(s) without student columns: ${skippedTabs.joinToString()}")
     }
 
     init {
@@ -156,6 +161,17 @@ class RosterViewModel(
         val rows = state.value.visible
         viewModelScope.launch {
             _message.value = repo.exportCsv(uri, rows).fold(
+                onSuccess = { "Exported $it student(s)." },
+                onFailure = { "Export failed: ${it.message}" },
+            )
+        }
+    }
+
+    /** Exports the students currently shown as an Excel workbook with one tab per section. */
+    fun exportXlsx(uri: Uri) {
+        val rows = state.value.visible
+        viewModelScope.launch {
+            _message.value = repo.exportXlsx(uri, rows).fold(
                 onSuccess = { "Exported $it student(s)." },
                 onFailure = { "Export failed: ${it.message}" },
             )

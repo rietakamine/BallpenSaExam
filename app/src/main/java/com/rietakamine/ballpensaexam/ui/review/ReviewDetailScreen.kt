@@ -27,7 +27,8 @@ import com.rietakamine.ballpensaexam.domain.model.AnswerKey
 import com.rietakamine.ballpensaexam.domain.model.AnswerMark
 import com.rietakamine.ballpensaexam.omr.OmrConfig
 import com.rietakamine.ballpensaexam.omr.template.WarpGeometry
-import com.rietakamine.ballpensaexam.omr.template.spec
+import com.rietakamine.ballpensaexam.data.local.entity.choiceCount
+import com.rietakamine.ballpensaexam.data.local.entity.sheetSpec
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
 import com.rietakamine.ballpensaexam.ui.common.KeySetPicker
 import com.rietakamine.ballpensaexam.ui.common.ScoreBreakdown
@@ -95,12 +96,13 @@ private fun OverlayTab(d: ScanDetailUi) {
         ZoomableBox(Modifier.weight(1f)) {
             SheetOverlayView(
                 imagePath = d.scan.imagePath,
-                template = d.exam.template,
+                spec = remember(d.exam) { d.exam.sheetSpec() },
                 grid = d.grid,
                 questionCount = d.exam.questionCount,
                 answers = d.scan.answers,
                 key = d.key,
                 studentId = d.scan.studentId,
+                shaded = d.shaded,
                 showGrid = showGrid,
                 showMarkers = showMarkers,
             )
@@ -116,7 +118,8 @@ private fun OverlayTab(d: ScanDetailUi) {
         }
         Text(
             "Bubble centres located on printed circles: ${(d.grid.locatedShare * 100).toInt()}%\n" +
-                    "Green = correct • Red = wrong • Orange = multiple • Yellow = student ID • Pinch to zoom",
+                    "Green = correct • Red = wrong • Purple = correct answer not shaded • Orange = multiple (shaded only) • " +
+                    "Yellow = no shade • Pink = student ID / key version • Pinch to zoom",
             Modifier.padding(16.dp),
             style = MaterialTheme.typography.bodySmall,
         )
@@ -166,7 +169,7 @@ private fun AnswersTab(d: ScanDetailUi, vm: ReviewDetailViewModel) {
                 number = index + 1,
                 given = given,
                 key = d.key,
-                choiceCount = d.exam.template.choicesPerQuestion,
+                choiceCount = d.exam.choiceCount,
                 onSelect = { vm.setAnswer(index + 1, it) },
             )
         }

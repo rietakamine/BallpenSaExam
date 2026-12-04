@@ -1,5 +1,6 @@
 package com.rietakamine.ballpensaexam.data.repository
 
+import com.rietakamine.ballpensaexam.data.local.entity.customSettings
 import com.rietakamine.ballpensaexam.data.local.entity.scoringRules
 import com.rietakamine.ballpensaexam.domain.model.KeySetInfo
 import com.rietakamine.ballpensaexam.domain.scoring.GradingSetup
@@ -21,6 +22,7 @@ class GradingService(
             rules = exam.scoringRules(),
             keySets = keySets.map { KeySetInfo(it.id, it.name, it.versionIndex) },
             keys = keys.getAllKeys(examId, exam.questionCount),
+            customParams = exam.customSettings()?.toParams(exam.questionCount),
         )
     }
 

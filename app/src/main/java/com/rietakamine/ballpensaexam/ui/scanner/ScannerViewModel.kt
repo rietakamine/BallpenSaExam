@@ -17,6 +17,8 @@ import com.rietakamine.ballpensaexam.domain.scoring.ScoreReport
 import com.rietakamine.ballpensaexam.omr.OmrEngine
 import com.rietakamine.ballpensaexam.omr.OmrOutcome
 import com.rietakamine.ballpensaexam.omr.ResolvedGrid
+import com.rietakamine.ballpensaexam.omr.ShadedMarks
+import com.rietakamine.ballpensaexam.omr.template.TemplateSpec
 import com.rietakamine.ballpensaexam.ui.navigation.Routes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +41,10 @@ data class ScanResultUi(
     val keySetName: String,
     val key: AnswerKey,
     val grid: ResolvedGrid,
+    val shaded: ShadedMarks,
     val template: TemplateType,
+    /** What this sheet was read against (differs per exam for CUSTOM sheets). */
+    val spec: TemplateSpec,
     val questionCount: Int,
 )
 
@@ -48,11 +53,19 @@ enum class FlashMode { OFF, ON, STEADY }
 
 data class ScannerUiState(
     val template: TemplateType? = null,
+    /** The exam's sheet, for live detection and reading. Null until the exam has loaded. */
+    val spec: TemplateSpec? = null,
+    /** "Key Version" bubbles printed on this exam's sheet (0 = none). */
+    val keyVersionChoices: Int = 0,
     val examName: String = "",
     val ready: Boolean = false,
     val locked: Boolean = false,
     val busy: Boolean = false,
     val autoCapture: Boolean = true,
+    /** White dots on every black square the camera sees. */
+    val showDots: Boolean = true,
+    /** Green outline (and corner dots) around the sheet the app has locked onto. Off unless turned on. */
+    val showLines: Boolean = false,
     val scannedCount: Int = 0,
     val message: String? = null,
     val keySets: List<KeySetInfo> = emptyList(),
@@ -100,6 +113,8 @@ class ScannerViewModel(
             _state.update {
                 it.copy(
                     template = loaded.template,
+                    spec = loaded.spec,
+                    keyVersionChoices = loaded.keyVersionChoices,
                     examName = loaded.examName,
                     ready = loaded.isReady,
                     keySets = loaded.keySets,
@@ -112,6 +127,8 @@ class ScannerViewModel(
 
     fun setActiveKeySet(id: Long) = _state.update { it.copy(activeKeySetId = id) }
     fun setAutoCapture(enabled: Boolean) = _state.update { it.copy(autoCapture = enabled) }
+    fun setShowDots(enabled: Boolean) = _state.update { it.copy(showDots = enabled) }
+    fun setShowLines(enabled: Boolean) = _state.update { it.copy(showLines = enabled) }
     fun setFlashMode(mode: FlashMode) = _state.update { it.copy(flashMode = mode) }
     fun messageShown() = _state.update { it.copy(message = null) }
 
@@ -210,7 +227,7 @@ class ScannerViewModel(
             val frame = Mat()
             try {
                 Utils.bitmapToMat(bitmap, frame)
-                engine.process(frame, s.template, s.questionCount)
+                engine.process(frame, s.spec, s.questionCount)
             } finally {
                 frame.release()
                 bitmap.recycle()
@@ -240,7 +257,9 @@ class ScannerViewModel(
                     keySetName = s.keySets.firstOrNull { it.id == keySetId }?.name.orEmpty(),
                     key = s.key(keySetId),
                     grid = r.grid,
+                    shaded = r.shaded,
                     template = s.template,
+                    spec = s.spec,
                     questionCount = s.questionCount,
                 )
             }

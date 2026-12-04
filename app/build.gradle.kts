@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.1"
 
         // Biggest single saving: OpenCV's native library is shipped once per ABI.
         // Nearly every phone from the last several years is arm64-v8a.

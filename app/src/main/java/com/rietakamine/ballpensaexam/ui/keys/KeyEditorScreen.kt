@@ -59,6 +59,13 @@ fun KeyEditorScreen(
 
     BackHandler(enabled = state.dirty) { confirmDiscard = true }
 
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            snackbar.showSnackbar(it)
+            vm.noticeShown()
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {

@@ -1,5 +1,6 @@
 package com.rietakamine.ballpensaexam.ui.send
 
+import com.rietakamine.ballpensaexam.data.local.entity.sheetSpec
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -172,7 +173,7 @@ class SendViewModel(
         exam: ExamEntity, scan: ScanEntity, studentName: String, key: AnswerKey,
     ): MailAttachment? = withContext(Dispatchers.Default) {
         runCatching {
-            renderer.render(scan.imagePath, exam.template, exam.questionCount, scan.answers, key, scan.studentId)
+            renderer.render(scan.imagePath, exam.sheetSpec(), exam.questionCount, scan.answers, key, scan.studentId)
         }.getOrNull()?.let { bytes ->
             val safe = studentName.filter { it.isLetterOrDigit() }.ifEmpty { "sheet" }
             MailAttachment("${safe}_marked_sheet.jpg", "image/jpeg", bytes)

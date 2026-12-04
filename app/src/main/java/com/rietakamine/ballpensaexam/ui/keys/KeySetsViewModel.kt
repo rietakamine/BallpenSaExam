@@ -1,5 +1,8 @@
 package com.rietakamine.ballpensaexam.ui.keys
 
+import com.rietakamine.ballpensaexam.data.local.entity.keyVersionChoices
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,16 +12,22 @@ import com.rietakamine.ballpensaexam.data.repository.ExamRepository
 import com.rietakamine.ballpensaexam.data.repository.GradingService
 import com.rietakamine.ballpensaexam.data.repository.KeyRepository
 import com.rietakamine.ballpensaexam.domain.model.TemplateType
+import com.rietakamine.ballpensaexam.sheet.ExamSheetExporter
 import com.rietakamine.ballpensaexam.ui.navigation.Routes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class KeySetsUiState(
     val template: TemplateType? = null,
+    val examName: String = "",
+    /** "Key Version" bubbles printed on this exam's sheet (0 = none). */
+    val keyVersionChoices: Int = 0,
     val questionCount: Int = 0,
     val keySets: List<KeySetWithCount> = emptyList(),
     val message: String? = null,
@@ -39,6 +48,8 @@ class KeySetsViewModel(
     ) { exam, sets, msg ->
         KeySetsUiState(
             template = exam?.template,
+            examName = exam?.name.orEmpty(),
+            keyVersionChoices = exam?.keyVersionChoices ?: 0,
             questionCount = exam?.questionCount ?: 0,
             keySets = sets,
             message = msg,
@@ -74,6 +85,22 @@ class KeySetsViewModel(
         viewModelScope.launch {
             examRepo.updateFloor(examId, enabled)
             grading.regrade(examId)
+        }
+    }
+
+    /** Writes the exam's blank sheet with [keySet]'s answers filled in, as a PDF at [uri]. */
+    fun exportKeySheet(context: Context, uri: Uri, keySet: KeySetEntity, onDone: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val exam = examRepo.getExam(examId) ?: error("Exam not found.")
+                val key = keyRepo.getKey(keySet.id, exam.questionCount)
+                withContext(Dispatchers.IO) {
+                    ExamSheetExporter.writeKeyTo(
+                        context.applicationContext, uri, exam, keySet.name, key.masks, keySet.versionIndex,
+                    ).getOrThrow()
+                }
+            }
+            onDone(result)
         }
     }
 

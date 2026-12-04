@@ -19,6 +19,10 @@ class TemplateSpec(
     val idColumns: List<List<Pt>>,
     val idRowDigits: List<Int>,
     val keyVersion: List<Pt> = emptyList(),
+    /** Flattened-image width this sheet wants (multiple of 20). Null = OmrConfig.warpWidth. */
+    val warpWidth: Int? = null,
+    /** Shortest roll ID accepted. Below idColumns.size, blank columns at either end are allowed. */
+    val idMinDigits: Int = idColumns.size,
 ) {
     val markerWidth: Double get() = corners[1].x - corners[0].x
     val markerHeight: Double get() = corners[3].y - corners[0].y

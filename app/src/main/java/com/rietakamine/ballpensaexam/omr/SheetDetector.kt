@@ -55,7 +55,8 @@ class SheetDetector(private val config: OmrConfig) {
         )
 
         val contours = mutableListOf<MatOfPoint>()
-        Imgproc.findContours(bin, contours, Mat().track(), Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
+        val mode = if (config.outerMarkersOnly) Imgproc.RETR_EXTERNAL else Imgproc.RETR_LIST
+        Imgproc.findContours(bin, contours, Mat().track(), mode, Imgproc.CHAIN_APPROX_SIMPLE)
         contours.forEach { it.track() }
 
         contours.mapNotNull { squareOf(it, minSide * scale, maxSide * scale, scale) }

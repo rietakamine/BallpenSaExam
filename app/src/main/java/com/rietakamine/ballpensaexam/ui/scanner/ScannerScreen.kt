@@ -4,11 +4,15 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -27,31 +31,45 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
-import com.rietakamine.ballpensaexam.ui.common.KeySetPicker
+import com.rietakamine.ballpensaexam.domain.model.KeySetInfo
 import kotlinx.coroutines.delay
 
-private val Accent = Color(0xFF00C853)
-private val Amber = Color(0xFFFFC107)
-private val Scrim = Color.Black.copy(alpha = 0.45f)
-private val HoldOptions = listOf(500L, 1_000L, 1_500L, 2_000L, 3_000L)
+internal val Accent = Color(0xFF00C853)
+internal val Amber = Color(0xFFFFC107)
+internal val Scrim = Color.Black.copy(alpha = 0.45f)
+internal val HoldOptions = listOf(500L, 1_000L, 1_500L, 2_000L, 3_000L)
+
+/** The option pills that stretch open in place. Only one is open at a time. */
+internal enum class OptionPill { HOLD, GUIDES, KEY }
 
 @Composable
 fun ScannerScreen(
@@ -78,7 +96,7 @@ private fun ScannerContent(
         if (uris.isNotEmpty()) vm.onImagesPicked(uris) { context.decodePickedImage(it) }
     }
 
-    var holdExpanded by remember { mutableStateOf(false) }
+    var openPill by remember { mutableStateOf<OptionPill?>(null) }
 
     LaunchedEffect(state.message) {
         if (state.message != null) {
@@ -107,13 +125,15 @@ private fun ScannerContent(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         SheetCamera(
-            template = state.template,
+            spec = state.spec,
             detection = detection,
             onDetection = vm::onDetection,
             captureRequests = vm.captureRequests,
             onPhoto = vm::onPhoto,
             onCaptureFailed = vm::onCaptureFailed,
             flashMode = state.flashMode,
+            showDots = state.showDots,
+            showLines = state.showLines,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -150,7 +170,7 @@ private fun ScannerContent(
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
-                if (hasFlash) FlashPill(state.flashMode) { vm.setFlashMode(state.flashMode.next()) }
+                if (hasFlash) FlashPill(state.flashMode) { vm.setFlashMode(state.flashMode.nextFlashMode()) }
             }
 
             StatusPill(statusText, statusColor, working = progress != null || state.busy)
@@ -165,67 +185,44 @@ private fun ScannerContent(
             }
         }
 
-        // ---- Bottom: key set, capture options, controls ----
+        // ---- Bottom: options (scroll sideways), then the main controls ----
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (state.keySets.size > 1) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(
-                        Modifier.clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
-                            .padding(4.dp)
-                    ) {
-                        KeySetPicker(state.keySets, state.activeKeySetId, onSelect = vm::setActiveKeySet)
-                    }
-                    if ((state.template?.keyVersionChoices ?: 0) > 0) {
-                        Text(
-                            "A Key Version bubble on the sheet overrides this.",
-                            color = Color.White.copy(alpha = 0.75f),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TogglePill(
-                        label = if (state.autoCapture) "Auto-capture on" else "Auto-capture off",
-                        selected = state.autoCapture,
-                        tint = Accent,
-                        onClick = { vm.setAutoCapture(!state.autoCapture) },
+            CaptureOptionsRow(
+                autoCapture = state.autoCapture,
+                onAuto = vm::setAutoCapture,
+                holdMillis = state.holdMillis,
+                onHold = vm::setHoldMillis,
+                showDots = state.showDots,
+                onDots = vm::setShowDots,
+                showLines = state.showLines,
+                onLines = vm::setShowLines,
+                openPill = openPill,
+                onOpenPill = { openPill = it },
+            ) {
+                if (state.keySets.size > 1) {
+                    KeyControl(
+                        expanded = openPill == OptionPill.KEY,
+                        keySets = state.keySets,
+                        activeId = state.activeKeySetId,
+                        showVersionHint = state.keyVersionChoices > 0,
+                        onToggle = { openPill = if (openPill == OptionPill.KEY) null else OptionPill.KEY },
+                        onSelect = {
+                            vm.setActiveKeySet(it)
+                            openPill = null
+                        },
                     )
-                    if (state.autoCapture) {
-                        TogglePill(
-                            label = "Hold ${formatHold(state.holdMillis)} ${if (holdExpanded) "▴" else "▾"}",
-                            selected = holdExpanded,
-                            tint = Color.White,
-                            onClick = { holdExpanded = !holdExpanded },
-                        )
-                    }
-                }
-                if (state.autoCapture && holdExpanded) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        HoldOptions.forEach { ms ->
-                            TogglePill(
-                                label = formatHold(ms),
-                                selected = state.holdMillis == ms,
-                                tint = Accent,
-                                onClick = {
-                                    vm.setHoldMillis(ms)
-                                    holdExpanded = false
-                                },
-                            )
-                        }
-                    }
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
                 SideAction(
                     icon = { Icon(Icons.Default.PhotoLibrary, "Upload", tint = Color.White) },
                     label = "Upload",
@@ -264,17 +261,17 @@ private fun ScannerContent(
     }
 }
 
-private fun FlashMode.next() = when (this) {
+internal fun FlashMode.nextFlashMode() = when (this) {
     FlashMode.OFF -> FlashMode.ON
     FlashMode.ON -> FlashMode.STEADY
     FlashMode.STEADY -> FlashMode.OFF
 }
 
-private fun formatHold(ms: Long) = if (ms % 1_000L == 0L) "${ms / 1_000}s" else "${ms / 1_000.0}s"
+internal fun formatHold(ms: Long) = if (ms % 1_000L == 0L) "${ms / 1_000}s" else "${ms / 1_000.0}s"
 
 /** Round translucent button that sits on top of the camera preview. */
 @Composable
-private fun GlassButton(
+internal fun GlassButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -291,7 +288,7 @@ private fun GlassButton(
 }
 
 @Composable
-private fun FlashPill(mode: FlashMode, onClick: () -> Unit) {
+internal fun FlashPill(mode: FlashMode, onClick: () -> Unit) {
     val active = mode != FlashMode.OFF
     val icon = when (mode) {
         FlashMode.OFF -> Icons.Default.FlashOff
@@ -319,7 +316,7 @@ private fun FlashPill(mode: FlashMode, onClick: () -> Unit) {
 }
 
 @Composable
-private fun StatusPill(text: String, color: Color, working: Boolean) {
+internal fun StatusPill(text: String, color: Color, working: Boolean) {
     Row(
         Modifier.clip(CircleShape).background(Scrim).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -334,25 +331,295 @@ private fun StatusPill(text: String, color: Color, working: Boolean) {
     }
 }
 
+/**
+ * The scrolling row of capture options shared by the exam scanner and the key-sheet scanner:
+ * Auto, Hold (only while Auto is on) and Guides, plus whatever the caller adds in [extra].
+ * Each stretched pill closes the others. [openPill] is owned by the caller.
+ */
 @Composable
-private fun TogglePill(label: String, selected: Boolean, tint: Color, onClick: () -> Unit) {
+internal fun CaptureOptionsRow(
+    autoCapture: Boolean,
+    onAuto: (Boolean) -> Unit,
+    holdMillis: Long,
+    onHold: (Long) -> Unit,
+    showDots: Boolean,
+    onDots: (Boolean) -> Unit,
+    showLines: Boolean,
+    onLines: (Boolean) -> Unit,
+    openPill: OptionPill?,
+    onOpenPill: (OptionPill?) -> Unit,
+    extra: @Composable RowScope.() -> Unit = {},
+) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AutoPill(enabled = autoCapture, onClick = { onAuto(!autoCapture) })
+            if (autoCapture) {
+                HoldControl(
+                    expanded = openPill == OptionPill.HOLD,
+                    holdMillis = holdMillis,
+                    onToggle = { onOpenPill(if (openPill == OptionPill.HOLD) null else OptionPill.HOLD) },
+                    onSelect = {
+                        onHold(it)
+                        onOpenPill(null)
+                    },
+                )
+            }
+            GuidesControl(
+                expanded = openPill == OptionPill.GUIDES,
+                showDots = showDots,
+                showLines = showLines,
+                onToggleExpanded = { onOpenPill(if (openPill == OptionPill.GUIDES) null else OptionPill.GUIDES) },
+                onDots = { onDots(!showDots) },
+                onLines = { onLines(!showLines) },
+            )
+            extra()
+        }
+    }
+}
+
+/** Diagonal slash drawn over a switched-off item, like the flash-off icon. */
+private fun Modifier.slash(show: Boolean, color: Color = Color.White.copy(alpha = 0.85f), width: Dp = 1.5.dp, inset: Float = 0.08f): Modifier =
+    if (!show) this else this.drawWithContent {
+        drawContent()
+        val from = Offset(size.width * inset, size.height * inset)
+        val to = Offset(size.width * (1f - inset), size.height * (1f - inset))
+        // Dark edge underneath so the slash stays visible over bright camera frames.
+        drawLine(Color.Black.copy(alpha = 0.55f), from, to, width.toPx() + 2.dp.toPx(), StrokeCap.Round)
+        drawLine(color, from, to, width.toPx(), StrokeCap.Round)
+    }
+
+/** Shared look of every option pill: dark glass capsule that animates as it stretches. */
+@Composable
+internal fun PillShell(content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.clip(CircleShape)
-            .background(if (selected) tint.copy(alpha = 0.2f) else Scrim)
-            .border(1.dp, if (selected) tint else Color.White.copy(alpha = 0.25f), CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .background(Scrim)
+            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+            .animateContentSize(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun PillLabel(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun CollapseArrow(onClick: () -> Unit) {
+    Text(
+        "\u25B4",
+        color = Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+/** One choice inside a stretched pill. The picked one is brighter and bold; nothing turns green. */
+@Composable
+private fun OptionChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        label,
+        color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clip(CircleShape)
+            .background(if (selected) Color.White.copy(alpha = 0.25f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    )
+}
+
+/** Auto-capture switch. Plain "Auto" when on, slashed when off. */
+@Composable
+internal fun AutoPill(enabled: Boolean, onClick: () -> Unit) {
+    PillShell {
+        Box(Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Auto",
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.slash(show = !enabled, inset = 0f),
+            )
+        }
+    }
+}
+
+/** "Hold 1s" that stretches sideways into the choices. */
+@Composable
+internal fun HoldControl(expanded: Boolean, holdMillis: Long, onToggle: () -> Unit, onSelect: (Long) -> Unit) {
+    PillShell {
+        if (!expanded) {
+            PillLabel("Hold ${formatHold(holdMillis)} \u25BE", onToggle)
+        } else {
+            Row(Modifier.padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                HoldOptions.forEach { ms -> OptionChip(formatHold(ms), ms == holdMillis, onClick = { onSelect(ms) }) }
+                CollapseArrow(onToggle)
+            }
+        }
+    }
+}
+
+/** Places a popup centred over its anchor, just above it. */
+private class AbovePopupPositioner(private val gapPx: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x = (anchorBounds.center.x - popupContentSize.width / 2)
+            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val y = (anchorBounds.top - popupContentSize.height - gapPx).coerceAtLeast(0)
+        return IntOffset(x, y)
+    }
+}
+
+/**
+ * Answer key picker. Shows the active key; tapped, the keys open as a list going UP from the pill
+ * (a sideways stretch would run off the screen with several keys).
+ */
+@Composable
+private fun KeyControl(
+    expanded: Boolean,
+    keySets: List<KeySetInfo>,
+    activeId: Long?,
+    showVersionHint: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (Long) -> Unit,
+) {
+    val active = keySets.firstOrNull { it.id == activeId }?.name ?: "Key"
+    PillShell {
+        PillLabel("Key: $active \u25B4", onToggle, Modifier.widthIn(max = 170.dp))
+        if (expanded) {
+            val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
+            Popup(
+                popupPositionProvider = remember(gap) { AbovePopupPositioner(gap) },
+                onDismissRequest = onToggle,
+                properties = PopupProperties(focusable = true),
+            ) {
+                val shape = RoundedCornerShape(18.dp)
+                Column(
+                    Modifier.widthIn(min = 150.dp, max = 260.dp)
+                        .clip(shape)
+                        .background(Color(0xE61E1E1E))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                        keySets.forEach { k ->
+                            OptionChip(k.name, k.id == activeId, onClick = { onSelect(k.id) }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (showVersionHint) {
+                        Text(
+                            "A Key Version bubble on the sheet overrides this.",
+                            color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The camera guides. Collapsed it reads "Guides"; tapped, it stretches into two icon-only
+ * switches, one for the dots and one for the sheet outline. An item that is off gets a slash.
+ */
+@Composable
+internal fun GuidesControl(
+    expanded: Boolean,
+    showDots: Boolean,
+    showLines: Boolean,
+    onToggleExpanded: () -> Unit,
+    onDots: () -> Unit,
+    onLines: () -> Unit,
+) {
+    PillShell {
+        if (!expanded) {
+            PillLabel("Guides \u25BE", onToggleExpanded)
+        } else {
+            Row(Modifier.padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                GuideIconButton(selected = showDots, description = "Dots on the squares", onClick = onDots) { c ->
+                    GuideDotsIcon(c)
+                }
+                GuideIconButton(selected = showLines, description = "Sheet outline", onClick = onLines) { c ->
+                    GuideLinesIcon(c)
+                }
+                CollapseArrow(onToggleExpanded)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideIconButton(
+    selected: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit,
+) {
+    val tint = if (selected) Color.White else Color.White.copy(alpha = 0.55f)
+    Box(
+        Modifier.size(34.dp).clip(CircleShape)
+            .semantics { contentDescription = if (selected) "$description: on" else "$description: off" }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        if (selected) Box(Modifier.size(8.dp).background(tint, CircleShape))
-        Text(label, color = if (selected) tint else Color.White, style = MaterialTheme.typography.labelLarge)
+        Box(Modifier.slash(show = !selected)) { icon(tint) }
+    }
+}
+
+/** Four dots at the corners of a square. */
+@Composable
+private fun GuideDotsIcon(color: Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val r = 2.2.dp.toPx()
+        val m = r + 1.dp.toPx()
+        listOf(
+            Offset(m, m), Offset(size.width - m, m),
+            Offset(size.width - m, size.height - m), Offset(m, size.height - m),
+        ).forEach { drawCircle(color, r, it) }
+    }
+}
+
+/** A plain outlined quadrilateral. */
+@Composable
+private fun GuideLinesIcon(color: Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val m = 2.dp.toPx()
+        val path = Path().apply {
+            moveTo(m + 1.dp.toPx(), m)
+            lineTo(size.width - m, m + 1.dp.toPx())
+            lineTo(size.width - m - 1.dp.toPx(), size.height - m)
+            lineTo(m, size.height - m - 1.dp.toPx())
+            close()
+        }
+        drawPath(path, color, style = Stroke(1.2.dp.toPx()))
     }
 }
 
 /** Icon button with a caption underneath and an optional count badge. Fixed width keeps the shutter centred. */
 @Composable
-private fun SideAction(
+internal fun SideAction(
     icon: @Composable () -> Unit,
     label: String,
     enabled: Boolean,
@@ -383,7 +650,7 @@ private fun SideAction(
 
 /** White ring + inner disc. The ring fills green while auto-capture counts down the hold. */
 @Composable
-private fun ShutterButton(enabled: Boolean, busy: Boolean, progress: Float, onClick: () -> Unit) {
+internal fun ShutterButton(enabled: Boolean, busy: Boolean, progress: Float, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.88f else 1f)

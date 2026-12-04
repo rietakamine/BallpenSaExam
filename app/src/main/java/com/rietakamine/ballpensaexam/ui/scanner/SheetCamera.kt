@@ -40,6 +40,7 @@ import com.rietakamine.ballpensaexam.domain.model.TemplateType
 import com.rietakamine.ballpensaexam.omr.OmrConfig
 import com.rietakamine.ballpensaexam.omr.SheetDetector
 import com.rietakamine.ballpensaexam.omr.template.Pt
+import com.rietakamine.ballpensaexam.omr.template.TemplateSpec
 import com.rietakamine.ballpensaexam.omr.template.spec
 import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.Executors
@@ -80,19 +81,29 @@ fun CameraPermissionGate(onDenied: () -> Unit, content: @Composable () -> Unit) 
  */
 @Composable
 fun SheetCamera(
-    template: TemplateType?,
+    /** The exam's sheet. Preferred; required for CUSTOM exams. */
+    spec: TemplateSpec? = null,
     detection: LiveDetection?,
     onDetection: (LiveDetection) -> Unit,
     captureRequests: Flow<Unit>,
     onPhoto: (Bitmap) -> Unit,
     onCaptureFailed: () -> Unit,
     flashMode: FlashMode = FlashMode.OFF,
+    showDots: Boolean = true,
+    showLines: Boolean = false,
     modifier: Modifier = Modifier,
+    /** Older callers pass only the fixed template. Ignored when [spec] is given. */
+    template: TemplateType? = null,
 ) {
+    val spec = remember(spec, template) {
+        spec ?: template?.takeIf { it != TemplateType.CUSTOM }?.spec()
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
-    val detector = remember { SheetDetector(OmrConfig()) }
+    val detector = remember(spec?.type) {
+        SheetDetector(if (spec?.type == TemplateType.CUSTOM) OmrConfig.forCustomSheet() else OmrConfig())
+    }
     val currentOnDetection by rememberUpdatedState(onDetection)
     val currentOnPhoto by rememberUpdatedState(onPhoto)
     val currentOnFailed by rememberUpdatedState(onCaptureFailed)
@@ -128,11 +139,11 @@ fun SheetCamera(
 
     LaunchedEffect(flashMode) { applyFlash() }
 
-    LaunchedEffect(template) {
-        val t = template ?: return@LaunchedEffect
+    LaunchedEffect(spec, detector) {
+        val s = spec ?: return@LaunchedEffect
         controller.setImageAnalysisAnalyzer(
             executor,
-            LiveSheetAnalyzer(detector, t.spec().aspect) { currentOnDetection(it) },
+            LiveSheetAnalyzer(detector, s.aspect) { currentOnDetection(it) },
         )
     }
 
@@ -163,13 +174,13 @@ fun SheetCamera(
                 }
             },
         )
-        DetectionOverlay(detection, Modifier.fillMaxSize())
+        if (showDots || showLines) DetectionOverlay(detection, showDots, showLines, Modifier.fillMaxSize())
     }
 }
 
-/** White dots = squares the app sees. Green outline + dots = the 4 corners in use. */
+/** Dots = squares the app sees. Lines = green outline + corner dots of the 4 corners in use. */
 @Composable
-private fun DetectionOverlay(d: LiveDetection?, modifier: Modifier = Modifier) {
+private fun DetectionOverlay(d: LiveDetection?, showDots: Boolean, showLines: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         if (d == null) return@Canvas
         val s = min(size.width / d.frameWidth, size.height / d.frameHeight)
@@ -177,19 +188,19 @@ private fun DetectionOverlay(d: LiveDetection?, modifier: Modifier = Modifier) {
         val oy = (size.height - d.frameHeight * s) / 2f
         fun map(p: Pt) = Offset(ox + p.x.toFloat() * s, oy + p.y.toFloat() * s)
 
-        d.markers.forEach { m ->
+        if (showDots) d.markers.forEach { m ->
             val c = map(m)
             drawCircle(Color.White.copy(alpha = 0.75f), 5.dp.toPx(), c)
         }
-        d.corners?.let { quad ->
+        if (showLines) d.corners?.let { quad ->
             val green = Color(0xFF00C853)
             val path = Path().apply {
                 moveTo(map(quad[0]).x, map(quad[0]).y)
                 for (i in 1..3) lineTo(map(quad[i]).x, map(quad[i]).y)
                 close()
             }
-            drawPath(path, green, style = Stroke(3.dp.toPx()))
-            quad.forEach { drawCircle(green, 7.dp.toPx(), map(it)) }
+            drawPath(path, green, style = Stroke(1.25.dp.toPx()))
+            quad.forEach { drawCircle(green, 3.5.dp.toPx(), map(it)) }
         }
     }
 }

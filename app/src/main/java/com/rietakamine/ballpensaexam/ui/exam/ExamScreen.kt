@@ -1,5 +1,6 @@
 package com.rietakamine.ballpensaexam.ui.exam
 
+import com.rietakamine.ballpensaexam.data.local.entity.sheetLabel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,11 +17,16 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rietakamine.ballpensaexam.domain.model.TemplateType
+import com.rietakamine.ballpensaexam.sheet.ExamSheetExporter
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,6 +51,24 @@ fun ExamScreen(
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var exportingSheet by remember { mutableStateOf(false) }
+    val sheetLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val target = exam
+        if (uri != null && target != null) {
+            exportingSheet = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { ExamSheetExporter.writeTo(context, uri, target) }
+                exportingSheet = false
+                snackbar.showSnackbar(
+                    result.fold(
+                        onSuccess = { "Answer sheet saved." },
+                        onFailure = { "Export failed: ${it.message}" },
+                    )
+                )
+            }
+        }
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
             vm.exportCsv(uri) { result ->
@@ -80,8 +104,11 @@ fun ExamScreen(
             Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val sheetText = current.sheetLabel().let {
+                if (current.template == TemplateType.CUSTOM) it.replace(Regex("custom( size)?", RegexOption.IGNORE_CASE), "BSE") else it
+            }
             Text(
-                "${current.template.displayName} • ${current.questionCount} questions",
+                "$sheetText • ${current.questionCount} questions",
                 style = MaterialTheme.typography.bodyLarge,
             )
 
@@ -144,6 +171,24 @@ fun ExamScreen(
                             ?: "Verify scans to see item analysis and the Mean Percentage Score.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                }
+            }
+
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Export answer sheet", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "PDF of this exam's blank answer sheet, ready to print. Print at actual size.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val base = current.name.filter { it.isLetterOrDigit() || it == ' ' }
+                                .trim().replace(' ', '_').ifEmpty { "exam" }
+                            sheetLauncher.launch("${base}_answer_sheet.pdf")
+                        },
+                        enabled = !exportingSheet,
+                    ) { Text(if (exportingSheet) "Saving\u2026" else "Export PDF") }
                 }
             }
 

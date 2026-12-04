@@ -1,5 +1,6 @@
 package com.rietakamine.ballpensaexam.ui.keys
 
+import com.rietakamine.ballpensaexam.data.local.entity.choiceCount
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -38,6 +40,8 @@ data class KeyEditorUiState(
     val attemptTexts: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
     val dirty: Boolean = false,
+    /** One-off line for a snackbar (e.g. after a key sheet is applied). */
+    val notice: String? = null,
 ) {
     val answeredCount: Int get() = masks.count { it != 0 }
     val isComplete: Boolean get() = masks.isNotEmpty() && answeredCount == masks.size
@@ -86,7 +90,7 @@ class KeyEditorViewModel(
             _state.value = KeyEditorUiState(
                 loading = false,
                 keySetName = keySet.name,
-                choiceCount = exam.template.choicesPerQuestion,
+                choiceCount = exam.choiceCount,
                 masks = key.masks,
                 correctTexts = texts(key.points),
                 otherTexts = texts(key.otherPoints),
@@ -94,9 +98,11 @@ class KeyEditorViewModel(
             )
         }
         viewModelScope.launch {
-            savedState.getStateFlow<IntArray?>(SCANNED_MASKS, null).filterNotNull().collect {
-                applyImport(it.toList(), emptyList())
-                savedState.set<IntArray?>(SCANNED_MASKS, null)
+            ScannedKeyHandoff.pending.filterNotNull().collect { item ->
+                if (item.examId != examId) return@collect
+                _state.first { !it.loading }          // the key may still be loading when the scan returns
+                applyScanned(item.masks)
+                ScannedKeyHandoff.consume(item)
             }
         }
     }
@@ -166,6 +172,24 @@ class KeyEditorViewModel(
         }
         return null
     }
+
+    /** Puts a scanned key sheet into the editor, padded or trimmed to this exam's question count. */
+    private fun applyScanned(scanned: List<Int>) {
+        val n = _state.value.masks.size
+        if (n == 0) return
+        val fitted = List(n) { scanned.getOrElse(it) { 0 } }
+        val read = fitted.count { it != 0 }
+        _state.update { s ->
+            s.copy(
+                masks = fitted,
+                dirty = true,
+                errors = emptyList(),
+                notice = "Key sheet applied: $read of $n answers. Tap Save key to keep it.",
+            )
+        }
+    }
+
+    fun noticeShown() = _state.update { it.copy(notice = null) }
 
     /** [masks] must come from a valid parse. [points] entries that are null keep what's there. */
     fun applyImport(masks: List<Int>, points: List<Double?>) = edit { s ->

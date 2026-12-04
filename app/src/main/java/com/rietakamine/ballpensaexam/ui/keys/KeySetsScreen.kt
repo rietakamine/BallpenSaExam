@@ -1,5 +1,7 @@
 package com.rietakamine.ballpensaexam.ui.keys
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,16 +11,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rietakamine.ballpensaexam.data.local.entity.KeySetEntity
 import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
+import kotlinx.coroutines.launch
 
 private class KeySetDialogState(val editing: KeySetEntity?)
 
@@ -33,7 +38,26 @@ fun KeySetsScreen(
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<KeySetDialogState?>(null) }
     var deleting by remember { mutableStateOf<KeySetEntity?>(null) }
-    val versionChoices = state.template?.keyVersionChoices ?: 0
+    val versionChoices = state.keyVersionChoices
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportingKey by remember { mutableStateOf<KeySetEntity?>(null) }
+    val keySheetLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val key = exportingKey
+        exportingKey = null
+        if (uri != null && key != null) {
+            vm.exportKeySheet(context, uri, key) { result ->
+                scope.launch {
+                    snackbar.showSnackbar(
+                        result.fold(
+                            onSuccess = { "Answer key sheet saved." },
+                            onFailure = { "Export failed: ${it.message}" },
+                        )
+                    )
+                }
+            }
+        }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); vm.messageShown() }
@@ -113,6 +137,16 @@ fun KeySetsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = { onEditKey(k.id) }) { Text("Edit answers") }
                             Spacer(Modifier.weight(1f))
+                            IconButton(
+                                onClick = {
+                                    val clean = { s: String -> s.filter { it.isLetterOrDigit() || it == ' ' }.trim().replace(' ', '_') }
+                                    exportingKey = k
+                                    keySheetLauncher.launch(
+                                        "${clean(state.examName).ifEmpty { "exam" }}_${clean(k.name).ifEmpty { "key" }}_key_sheet.pdf"
+                                    )
+                                },
+                                enabled = item.answeredCount > 0,
+                            ) { Icon(Icons.Default.Download, "Export answer key sheet") }
                             IconButton(onClick = { dialog = KeySetDialogState(k) }) {
                                 Icon(Icons.Default.Settings, "Key settings")
                             }
