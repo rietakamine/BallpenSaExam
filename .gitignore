@@ -1,0 +1,22 @@
+# Gradle / Android
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# Signing and secrets: never commit these
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# Test sheets and exports that may contain student data
+*.csv
+!docs/**/*.csv

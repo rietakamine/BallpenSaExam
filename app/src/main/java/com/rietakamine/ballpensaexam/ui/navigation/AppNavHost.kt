@@ -1,0 +1,117 @@
+package com.rietakamine.ballpensaexam.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.rietakamine.ballpensaexam.ui.exam.CreateExamScreen
+import com.rietakamine.ballpensaexam.ui.exam.ExamScreen
+import com.rietakamine.ballpensaexam.ui.home.HomeScreen
+import com.rietakamine.ballpensaexam.ui.keys.KeyEditorScreen
+import com.rietakamine.ballpensaexam.ui.keys.KeyEditorViewModel
+import com.rietakamine.ballpensaexam.ui.keys.KeyScanScreen
+import com.rietakamine.ballpensaexam.ui.keys.KeySetsScreen
+import com.rietakamine.ballpensaexam.ui.review.ReviewDetailScreen
+import com.rietakamine.ballpensaexam.ui.review.ReviewScreen
+import com.rietakamine.ballpensaexam.ui.roster.RosterScreen
+import com.rietakamine.ballpensaexam.ui.scanner.ScannerScreen
+import com.rietakamine.ballpensaexam.ui.send.SendScreen
+import com.rietakamine.ballpensaexam.ui.settings.SettingsScreen
+import com.rietakamine.ballpensaexam.ui.sheet.SheetGeneratorScreen
+
+@Composable
+fun AppNavHost() {
+    val nav = rememberNavController()
+    val examArg = listOf(navArgument(Routes.ARG_EXAM_ID) { type = NavType.LongType })
+    val scanArg = listOf(navArgument(Routes.ARG_SCAN_ID) { type = NavType.LongType })
+    val keyEditorArgs = listOf(
+        navArgument(Routes.ARG_EXAM_ID) { type = NavType.LongType },
+        navArgument(Routes.ARG_KEYSET_ID) { type = NavType.LongType },
+    )
+
+    NavHost(navController = nav, startDestination = Routes.HOME) {
+        composable(Routes.HOME) {
+            HomeScreen(
+                onNewExam = { nav.navigate(Routes.CREATE_EXAM) },
+                onOpenExam = { nav.navigate(Routes.exam(it)) },
+                onOpenRoster = { nav.navigate(Routes.ROSTER) },
+                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                onOpenSheetGenerator = { nav.navigate(Routes.SHEET_GENERATOR) },
+            )
+        }
+        composable(Routes.SHEET_GENERATOR) {
+            SheetGeneratorScreen(onBack = nav::navigateUp)
+        }
+        composable(Routes.ROSTER) {
+            RosterScreen(onBack = nav::navigateUp)
+        }
+        composable(Routes.CREATE_EXAM) {
+            CreateExamScreen(
+                onBack = nav::navigateUp,
+                onCreated = { id ->
+                    nav.navigate(Routes.exam(id)) {
+                        popUpTo(Routes.CREATE_EXAM) { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable(Routes.EXAM, arguments = examArg) {
+            ExamScreen(
+                onBack = nav::navigateUp,
+                onOpenKeys = { nav.navigate(Routes.keys(it)) },
+                onScan = { nav.navigate(Routes.scan(it)) },
+                onReview = { nav.navigate(Routes.review(it)) },
+                onEmail = { nav.navigate(Routes.send(it)) },
+            )
+        }
+        composable(Routes.KEYS, arguments = examArg) { entry ->
+            val examId = entry.arguments!!.getLong(Routes.ARG_EXAM_ID)
+            KeySetsScreen(
+                onBack = nav::navigateUp,
+                onEditKey = { keySetId -> nav.navigate(Routes.keyEditor(examId, keySetId)) },
+            )
+        }
+        composable(Routes.KEY_EDITOR, arguments = keyEditorArgs) { entry ->
+            val examId = entry.arguments!!.getLong(Routes.ARG_EXAM_ID)
+            KeyEditorScreen(
+                onBack = nav::navigateUp,
+                onScanKeySheet = { nav.navigate(Routes.keyScan(examId)) },
+            )
+        }
+        composable(Routes.KEY_SCAN, arguments = examArg) {
+            KeyScanScreen(
+                onBack = nav::navigateUp,
+                onUse = { masks ->
+                    nav.previousBackStackEntry?.savedStateHandle?.set(KeyEditorViewModel.SCANNED_MASKS, masks)
+                    nav.navigateUp()
+                },
+            )
+        }
+        composable(Routes.SETTINGS) { SettingsScreen(onBack = nav::navigateUp) }
+        composable(Routes.SEND, arguments = examArg) {
+            SendScreen(
+                onBack = nav::navigateUp,
+                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+            )
+        }
+        composable(Routes.SCAN, arguments = examArg) { entry ->
+            val examId = entry.arguments!!.getLong(Routes.ARG_EXAM_ID)
+            ScannerScreen(
+                onBack = nav::navigateUp,
+                onOpenReview = { nav.navigate(Routes.review(examId)) },
+                onOpenScan = { nav.navigate(Routes.scanDetail(it)) },
+            )
+        }
+        composable(Routes.REVIEW, arguments = examArg) {
+            ReviewScreen(
+                onBack = nav::navigateUp,
+                onOpenScan = { nav.navigate(Routes.scanDetail(it)) },
+            )
+        }
+        composable(Routes.SCAN_DETAIL, arguments = scanArg) {
+            ReviewDetailScreen(onBack = nav::navigateUp)
+        }
+    }
+}

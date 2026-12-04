@@ -1,0 +1,80 @@
+package com.rietakamine.ballpensaexam.ui
+
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.rietakamine.ballpensaexam.AppContainer
+import com.rietakamine.ballpensaexam.BallpensaApp
+import com.rietakamine.ballpensaexam.ui.exam.CreateExamViewModel
+import com.rietakamine.ballpensaexam.ui.exam.ExamViewModel
+import com.rietakamine.ballpensaexam.ui.home.HomeViewModel
+import com.rietakamine.ballpensaexam.ui.keys.KeyEditorViewModel
+import com.rietakamine.ballpensaexam.ui.keys.KeyScanViewModel
+import com.rietakamine.ballpensaexam.ui.keys.KeySetsViewModel
+import com.rietakamine.ballpensaexam.ui.review.ReviewDetailViewModel
+import com.rietakamine.ballpensaexam.ui.review.ReviewViewModel
+import com.rietakamine.ballpensaexam.ui.roster.RosterViewModel
+import com.rietakamine.ballpensaexam.ui.scanner.ScannerViewModel
+import com.rietakamine.ballpensaexam.ui.send.SendViewModel
+import com.rietakamine.ballpensaexam.ui.settings.SettingsViewModel
+
+object AppViewModelProvider {
+    val Factory: ViewModelProvider.Factory = viewModelFactory {
+
+        initializer { HomeViewModel(container().examRepository) }
+        initializer { RosterViewModel(container().studentRepository) }
+        initializer { CreateExamViewModel(container().examRepository) }
+        initializer {
+            val c = container()
+            KeySetsViewModel(
+                createSavedStateHandle(),
+                c.examRepository,
+                c.keyRepository,
+                c.gradingService
+            )
+        }
+        initializer {
+            val c = container()
+            KeyEditorViewModel(
+                createSavedStateHandle(),
+                c.examRepository,
+                c.keyRepository,
+                c.gradingService
+            )
+        }
+        initializer {
+            val c = container()
+            ExamViewModel(createSavedStateHandle(), c.examRepository, c.keyRepository, c.scanRepository, c.resultsExporter)
+        }
+        initializer {
+            val c = container()
+            KeyScanViewModel(createSavedStateHandle(), c.examRepository, c.omrEngine)
+        }
+        initializer {
+            val c = container()
+            ScannerViewModel(createSavedStateHandle(), c.gradingService, c.scanRepository, c.studentRepository, c.omrEngine)
+        }
+        initializer { ReviewViewModel(createSavedStateHandle(), container().scanRepository) }
+        initializer {
+            val c = container()
+            ReviewDetailViewModel(
+                createSavedStateHandle(), c.examRepository, c.scanRepository, c.studentRepository,
+                c.gradingService, c.omrEngine,
+            )
+        }
+        initializer { SettingsViewModel(container().mailSettingsStore, container().resultMailer) }
+        initializer {
+            val c = container()
+            SendViewModel(
+                createSavedStateHandle(), c.examRepository, c.scanRepository, c.mailSettingsStore,
+                c.resultMailer, c.markedSheetRenderer, c.gradingService,
+            )
+        }
+    }
+}
+
+private fun CreationExtras.container(): AppContainer =
+    (this[APPLICATION_KEY] as BallpensaApp).container
