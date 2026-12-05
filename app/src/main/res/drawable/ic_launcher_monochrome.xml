@@ -4,20 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#000000"
-        android:fillType="evenOdd"
-        android:pathData="M33,30 H61 A5,5 0 0 1 66,35 V73 A5,5 0 0 1 61,78 H33 A5,5 0 0 1 28,73 V35 A5,5 0 0 1 33,30 Z M33.4,41 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z M53.4,41 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z M33.4,54 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z M43.4,54 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z M43.4,67 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z M53.4,67 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M44.4,41 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M54.4,54 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M34.4,67 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M61.72,72.25 L78.09,45.24 L83.91,48.76 L67.54,75.78 Z M61,80 L61.72,72.25 L67.54,75.78 Z" />
+    <group
+        android:scaleX="0.1317"
+        android:scaleY="0.1317"
+        android:translateX="12.19"
+        android:translateY="11.07">
+        <!-- corner brackets -->
+        <path android:pathData="M240,140 L152,140 Q122,140 122,170 L122,248" android:strokeColor="#FFFFFF" android:strokeWidth="19" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M405,140 L493,140 Q523,140 523,170 L523,248" android:strokeColor="#FFFFFF" android:strokeWidth="19" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M122,402 L122,470 Q122,500 152,500 L238,500" android:strokeColor="#FFFFFF" android:strokeWidth="19" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M523,402 L523,470 Q523,500 493,500 L402,500" android:strokeColor="#FFFFFF" android:strokeWidth="19" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <!-- rings -->
+        <path android:pathData="M240,198 a57,57 0 1,0 0.01,0 z" android:strokeColor="#FFFFFF" android:strokeWidth="14" />
+        <path android:pathData="M390,198 a57,57 0 1,0 0.01,0 z" android:strokeColor="#FFFFFF" android:strokeWidth="14" />
+        <path android:pathData="M240,335 a57,57 0 1,0 0.01,0 z" android:strokeColor="#FFFFFF" android:strokeWidth="14" />
+        <!-- filled circle -->
+        <path android:pathData="M386,328 a70,70 0 1,0 0.01,0 z" android:fillColor="#FFFFFF" />
+        <!-- check -->
+        <path android:pathData="M345,405 L367,426 L424,371" android:strokeColor="#FFFFFF" android:strokeWidth="17" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
 </vector>
