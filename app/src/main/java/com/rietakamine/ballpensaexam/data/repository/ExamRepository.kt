@@ -19,6 +19,8 @@ class ExamRepository(private val db: AppDatabase) {
         if (subjectId == UNSORTED_ID) examDao.observeUnsortedListItems()
         else examDao.observeListItemsInSubject(subjectId)
 
+    fun observeUnsortedCount(): Flow<Int> = examDao.observeUnsortedCount()
+
     suspend fun moveToSubject(examId: Long, subjectId: Long?) = examDao.updateSubject(examId, subjectId)
 
     fun observeExam(id: Long): Flow<ExamEntity?> = examDao.observeById(id)

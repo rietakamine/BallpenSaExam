@@ -5,12 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.rietakamine.ballpensaexam.data.local.relation.SubjectWithStats
 import com.rietakamine.ballpensaexam.data.repository.ExamRepository
 import com.rietakamine.ballpensaexam.data.repository.SubjectRepository
-import com.rietakamine.ballpensaexam.data.repository.UNSORTED_ID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -27,6 +25,8 @@ data class HomeUiState(
     /** Exams that are in no subject. Shown as an "Unsorted" row when above zero. */
     val unsortedCount: Int = 0,
     val sort: SubjectSort = SubjectSort.NAME,
+    /** False until the first query returns, so the empty message doesn't flash on open. */
+    val loaded: Boolean = false,
 )
 
 class HomeViewModel(
@@ -37,10 +37,10 @@ class HomeViewModel(
 
     val state: StateFlow<HomeUiState> = combine(
         subjectRepo.observeSubjects(),
-        examRepo.observeExamsIn(UNSORTED_ID).map { it.size },
+        examRepo.observeUnsortedCount(),
         sort,
     ) { subjects, unsorted, sort ->
-        HomeUiState(subjects = subjects.sortedWith(sort.comparator()), unsortedCount = unsorted, sort = sort)
+        HomeUiState(subjects = subjects.sortedWith(sort.comparator()), unsortedCount = unsorted, sort = sort, loaded = true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun onSortChange(value: SubjectSort) = sort.update { value }

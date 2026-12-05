@@ -19,6 +19,10 @@ class ScanRepository(
     fun observeVerified(examId: Long): Flow<List<ScanWithStudent>> =
         dao.observeWithStudent(examId, ScanStatus.VERIFIED)
 
+    fun observeStagedCount(examId: Long): Flow<Int> = dao.observeCount(examId, ScanStatus.STAGED)
+    fun observeVerifiedCount(examId: Long): Flow<Int> = dao.observeCount(examId, ScanStatus.VERIFIED)
+    fun observeMeanPercentage(examId: Long): Flow<Double?> = dao.observeMeanPercentage(examId)
+
     fun observeScan(id: Long): Flow<ScanEntity?> = dao.observeById(id)
     suspend fun getScan(id: Long): ScanEntity? = dao.getById(id)
 

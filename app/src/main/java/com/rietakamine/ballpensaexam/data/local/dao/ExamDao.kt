@@ -57,6 +57,9 @@ interface ExamDao {
     )
     fun observeUnsortedListItems(): Flow<List<ExamListItem>>
 
+    @Query("SELECT COUNT(*) FROM exams WHERE subjectId IS NULL")
+    fun observeUnsortedCount(): Flow<Int>
+
     @Query("UPDATE exams SET subjectId = :subjectId WHERE id = :id")
     suspend fun updateSubject(id: Long, subjectId: Long?)
 

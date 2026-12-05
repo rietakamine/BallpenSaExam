@@ -77,7 +77,9 @@ fun HomeScreen(
             )
         },
     ) { padding ->
-        if (state.subjects.isEmpty() && state.unsortedCount == 0) {
+        if (!state.loaded) {
+            Box(Modifier.fillMaxSize().padding(padding))
+        } else if (state.subjects.isEmpty() && state.unsortedCount == 0) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text("No subjects yet.\nTap \"New subject\" to start.", style = MaterialTheme.typography.bodyLarge)
             }

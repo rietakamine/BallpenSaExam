@@ -65,7 +65,10 @@ fun SubjectScreen(
             }
         },
     ) { padding ->
-        if (exams.isEmpty()) {
+        val list = exams
+        if (list == null) {
+            Box(Modifier.fillMaxSize().padding(padding))
+        } else if (list.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text(
                     if (vm.isUnsorted) "Nothing unsorted." else "No exams in this subject yet.\nTap \"New exam\" to start.",
@@ -78,7 +81,7 @@ fun SubjectScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(exams, key = { it.exam.id }) { item ->
+                items(list, key = { it.exam.id }) { item ->
                     ExamCard(item, onClick = { onOpenExam(item.exam.id) })
                 }
             }
@@ -104,7 +107,7 @@ fun SubjectScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this subject?") },
-            text = { Text("Its ${exams.size} exam(s) are kept and moved to Unsorted.") },
+            text = { Text("Its ${exams?.size ?: 0} exam(s) are kept and moved to Unsorted.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; vm.delete(onBack) }) { Text("Delete") }
             },

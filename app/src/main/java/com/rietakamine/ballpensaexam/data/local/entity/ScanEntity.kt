@@ -39,5 +39,3 @@ data class ScanEntity(
 )
 
 val ScanEntity.incorrect: Int get() = wrong + invalid
-val ScanEntity.attempted: Int get() = correct + incorrect
-val ScanEntity.totalQuestions: Int get() = correct + incorrect + unattempted

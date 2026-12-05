@@ -28,8 +28,9 @@ class SubjectViewModel(
         (if (isUnsorted) flowOf(null) else subjectRepo.observeSubject(subjectId))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val exams: StateFlow<List<ExamListItem>> = examRepo.observeExamsIn(subjectId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Null until the first query returns, so the empty message doesn't flash on open. */
+    val exams: StateFlow<List<ExamListItem>?> = examRepo.observeExamsIn(subjectId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** [onDone] gets false when the name is blank or used by another subject. */
     fun rename(name: String, onDone: (Boolean) -> Unit) {

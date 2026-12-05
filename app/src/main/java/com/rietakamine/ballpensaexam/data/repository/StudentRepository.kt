@@ -140,8 +140,8 @@ class StudentRepository(
 
     /**
      * Adds or updates students by ID from an Excel workbook (every tab) or a CSV file. Sections are created as
-     * needed: a Section column may list several separated by ";", and a tab with no Section column counts as a
-     * section named after the tab. A student with sections in the file gets exactly those; with none, they keep
+     * needed: a Section column may list several separated by ";", and when there are several tabs, a tab with no
+     * Section column counts as a section named after the tab (a lone tab or a default name like "Sheet1" doesn't). A student with sections in the file gets exactly those; with none, they keep
      * the sections they already have.
      */
     suspend fun importFile(uri: Uri): StudentImportResult = withContext(Dispatchers.IO) {

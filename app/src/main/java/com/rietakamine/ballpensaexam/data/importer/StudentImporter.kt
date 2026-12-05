@@ -31,7 +31,8 @@ data class StudentImportResult(
  *
  * Workbooks can have several tabs; every visible tab that has the required headers is read:
  * - A tab with a Section column uses it.
- * - A tab without one counts as a section named after the tab, so "Newton" and "Einstein" tabs just work.
+ * - When the workbook has several usable tabs, a tab without a Section column counts as a section named after the
+ *   tab, so "Newton" and "Einstein" tabs just work. A single tab, or a default name like "Sheet1", gives no section.
  * - A student on several tabs gets all of those sections.
  * - Tabs without the required headers (notes, instructions) are skipped and reported.
  */
@@ -73,8 +74,12 @@ object StudentImporter {
         val reports = ArrayList<TabReport>()
         val merged = LinkedHashMap<String, ParsedStudent>()
         var skipped = 0
+        // Tab names only mean something when the workbook splits students across several tabs. A lone tab
+        // ("Sheet1" in an old roster sheet) must not replace the sections students already have.
+        val usableTabs = tabs.count { parseTable(it.rows, defaultSection = null).problem == null }
         for (tab in tabs) {
-            val t = parseTable(tab.rows, defaultSection = tab.name.trim())
+            val tabSection = tab.name.trim().takeIf { usableTabs > 1 && !isGenericTabName(it) }
+            val t = parseTable(tab.rows, defaultSection = tabSection)
             reports += TabReport(tab.name, t.students.size, t.skippedRows, t.problem)
             if (t.problem != null) continue
             skipped += t.skippedRows
@@ -95,6 +100,11 @@ object StudentImporter {
         }
         return StudentImportResult(merged.values.toList(), skipped, tabs = reports)
     }
+
+    /** Default names from Excel / Google Sheets and from our own export; never real section names. */
+    private val genericTabName = Regex("""(?i)(sheet|table|page|tab)\s*\d*|students?|roster|data|no section""")
+
+    private fun isGenericTabName(name: String) = name.isEmpty() || genericTabName.matches(name)
 
     private class Table(val students: List<ParsedStudent>, val skippedRows: Int, val problem: String? = null)
 

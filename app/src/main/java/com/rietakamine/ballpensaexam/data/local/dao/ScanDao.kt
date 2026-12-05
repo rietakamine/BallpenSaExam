@@ -24,6 +24,19 @@ interface ScanDao {
     @Query("SELECT * FROM scans WHERE examId = :examId AND status = :status ORDER BY createdAt DESC")
     fun observeWithStudent(examId: Long, status: ScanStatus): Flow<List<ScanWithStudent>>
 
+    /** Just the count. Cheaper than loading every scan (answers, students) only to call .size. */
+    @Query("SELECT COUNT(*) FROM scans WHERE examId = :examId AND status = :status")
+    fun observeCount(examId: Long, status: ScanStatus): Flow<Int>
+
+    /** Mean Percentage Score of the verified scans, same maths as ScoreStatistics.meanPercentage. Null with none. */
+    @Query(
+        """
+        SELECT AVG(CASE WHEN maxScore > 0 THEN score * 100.0 / maxScore ELSE 0.0 END)
+        FROM scans WHERE examId = :examId AND status = 'VERIFIED'
+        """
+    )
+    fun observeMeanPercentage(examId: Long): Flow<Double?>
+
     @Query("SELECT COUNT(*) FROM scans WHERE examId = :examId AND studentId = :studentId")
     suspend fun countForStudent(examId: Long, studentId: String): Int
 

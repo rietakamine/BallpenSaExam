@@ -275,7 +275,7 @@ private fun SheetLinkDialog(
                 Text(
                     "Use the columns StudentID, Name, Email and optionally Section. " +
                         "In Google Sheets tap Share and set General access to \"Anyone with the link\" (Viewer). " +
-                        "Every tab is read: a tab without a Section column becomes a section named after the tab. " +
+                        "Every tab is read. With several tabs, a tab without a Section column becomes a section named after the tab (default names like Sheet1 are ignored). " +
                         "Tabs without these columns (notes, instructions) and hidden tabs are skipped.",
                     style = MaterialTheme.typography.bodySmall,
                 )
