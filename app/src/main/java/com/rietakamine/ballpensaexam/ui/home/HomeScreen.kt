@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,11 +65,12 @@ fun HomeScreen(
                         Icon(Icons.Default.Groups, contentDescription = "Students")
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Email settings")
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 },
             )
         },
+        bottomBar = { CreditsFooter() },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { newError = null; showNew = true },
@@ -124,6 +126,17 @@ fun HomeScreen(
             },
         )
     }
+}
+
+@Composable
+private fun CreditsFooter() {
+    Text(
+        "Made by Jet Gumisad (rietakamine)",
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp),
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
