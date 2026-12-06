@@ -9,4 +9,6 @@ data class SubjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Same on every phone for the same subject (cloud sync). Null until the first sync assigns one. */
+    val syncId: String? = null,
 )

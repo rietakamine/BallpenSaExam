@@ -8,7 +8,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.rietakamine.ballpensaexam.AppContainer
 import com.rietakamine.ballpensaexam.BallpenSaExam
+import com.rietakamine.ballpensaexam.ui.account.AuthViewModel
 import com.rietakamine.ballpensaexam.ui.analysis.ItemAnalysisViewModel
+import com.rietakamine.ballpensaexam.ui.cloud.CloudSyncViewModel
 import com.rietakamine.ballpensaexam.ui.exam.CreateExamViewModel
 import com.rietakamine.ballpensaexam.ui.exam.ExamViewModel
 import com.rietakamine.ballpensaexam.ui.home.HomeViewModel
@@ -80,6 +82,11 @@ object AppViewModelProvider {
             )
         }
         initializer { SettingsViewModel(container().mailSettingsStore, container().resultMailer) }
+        initializer { AuthViewModel(container().authRepository, container().cloudSyncStore) }
+        initializer {
+            val c = container()
+            CloudSyncViewModel(c.authRepository, c.cloudSyncStore, c.syncCoordinator, c.googleAuthorizer, c.googleSheetsApi)
+        }
         initializer {
             val c = container()
             SendViewModel(

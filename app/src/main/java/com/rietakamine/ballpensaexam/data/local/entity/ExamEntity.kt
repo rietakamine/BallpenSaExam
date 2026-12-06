@@ -39,6 +39,8 @@ data class ExamEntity(
     val customIdMinDigits: Int? = null,
     val customKeyVersions: Int? = null,
     val customRowsPerBlock: Int? = null,
+    /** Same on every phone for the same exam (cloud sync). Null until the first sync assigns one. */
+    val syncId: String? = null,
 )
 
 fun ExamEntity.scoringRules() = ScoringRules(floorAtZero)

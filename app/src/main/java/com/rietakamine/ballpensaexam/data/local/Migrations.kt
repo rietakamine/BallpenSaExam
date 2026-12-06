@@ -75,3 +75,11 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("ALTER TABLE exams ADD COLUMN customRowsPerBlock INTEGER")
     }
 }
+
+/** v7 -> v8: subjects and exams get an id that is the same on every phone, for cloud sync. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE subjects ADD COLUMN syncId TEXT")
+        db.execSQL("ALTER TABLE exams ADD COLUMN syncId TEXT")
+    }
+}

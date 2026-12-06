@@ -34,6 +34,7 @@ object Routes {
     fun scanDetail(scanId: Long) = "scan/$scanId"
 
     const val SETTINGS = "settings"
+    const val CLOUD_SYNC = "cloud_sync"
     const val SHEET_GENERATOR = "sheet_generator"
     const val SEND = "exam/{$ARG_EXAM_ID}/send"
     fun send(examId: Long) = "exam/$examId/send"

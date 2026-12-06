@@ -12,7 +12,7 @@ import com.rietakamine.ballpensaexam.data.local.entity.*
         ClassSectionEntity::class, StudentEntity::class, StudentSectionEntity::class, ScanEntity::class,
         SubjectEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -24,4 +24,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun classSectionDao(): ClassSectionDao
     abstract fun studentDao(): StudentDao
     abstract fun scanDao(): ScanDao
+    abstract fun syncDao(): SyncDao
 }

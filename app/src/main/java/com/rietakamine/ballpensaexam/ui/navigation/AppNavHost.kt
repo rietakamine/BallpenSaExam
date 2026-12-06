@@ -1,12 +1,19 @@
 package com.rietakamine.ballpensaexam.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
+import com.rietakamine.ballpensaexam.ui.account.AuthViewModel
+import com.rietakamine.ballpensaexam.ui.account.LoginDialog
 import com.rietakamine.ballpensaexam.ui.analysis.ItemAnalysisScreen
+import com.rietakamine.ballpensaexam.ui.cloud.CloudSyncScreen
 import com.rietakamine.ballpensaexam.ui.exam.CreateExamScreen
 import com.rietakamine.ballpensaexam.ui.exam.ExamScreen
 import com.rietakamine.ballpensaexam.ui.home.HomeScreen
@@ -26,6 +33,10 @@ import com.rietakamine.ballpensaexam.ui.sheet.SheetGeneratorScreen
 @Composable
 fun AppNavHost() {
     val nav = rememberNavController()
+    // One for the whole app, so the optional sign-in dialog can be opened from any screen.
+    val authVm: AuthViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val account by authVm.user.collectAsStateWithLifecycle()
+    val loginOpen by authVm.dialogOpen.collectAsStateWithLifecycle()
     val examArg = listOf(navArgument(Routes.ARG_EXAM_ID) { type = NavType.LongType })
     val subjectArg = listOf(navArgument(Routes.ARG_SUBJECT_ID) { type = NavType.LongType })
     val scanArg = listOf(navArgument(Routes.ARG_SCAN_ID) { type = NavType.LongType })
@@ -47,7 +58,7 @@ fun AppNavHost() {
             SheetGeneratorScreen(onBack = nav::navigateUp)
         }
         composable(Routes.ROSTER) {
-            RosterScreen(onBack = nav::navigateUp)
+            RosterScreen(onBack = nav::navigateUp, onOpenCloudSync = { nav.navigate(Routes.CLOUD_SYNC) })
         }
         composable(Routes.SUBJECT, arguments = subjectArg) { entry ->
             val subjectId = entry.arguments!!.getLong(Routes.ARG_SUBJECT_ID)
@@ -105,7 +116,16 @@ fun AppNavHost() {
                 },
             )
         }
-        composable(Routes.SETTINGS) { SettingsScreen(onBack = nav::navigateUp) }
+        composable(Routes.SETTINGS) {
+            SettingsScreen(
+                onBack = nav::navigateUp,
+                onOpenCloudSync = { nav.navigate(Routes.CLOUD_SYNC) },
+                accountEmail = account?.email,
+            )
+        }
+        composable(Routes.CLOUD_SYNC) {
+            CloudSyncScreen(onBack = nav::navigateUp, onSignIn = authVm::openDialog)
+        }
         composable(Routes.SEND, arguments = examArg) {
             SendScreen(
                 onBack = nav::navigateUp,
@@ -130,4 +150,6 @@ fun AppNavHost() {
             ReviewDetailScreen(onBack = nav::navigateUp)
         }
     }
+
+    if (loginOpen) LoginDialog(authVm)
 }

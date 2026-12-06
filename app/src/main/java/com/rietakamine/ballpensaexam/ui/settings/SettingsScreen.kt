@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -30,6 +31,8 @@ private const val GITHUB_URL = "https://github.com/$GITHUB_USERNAME"
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenCloudSync: () -> Unit = {},
+    accountEmail: String? = null,
     vm: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -69,6 +72,13 @@ fun SettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+            ListItem(
+                modifier = Modifier.clickable(onClick = onOpenCloudSync),
+                leadingContent = { Icon(Icons.Default.AccountCircle, null) },
+                headlineContent = { Text("Account & cloud sync") },
+                supportingContent = { Text(accountEmail ?: "Optional. Sign in to back up and sync.") },
+            )
+            HorizontalDivider()
             ListItem(
                 modifier = Modifier.clickable(enabled = state.loaded) { showEmail = true },
                 leadingContent = { Icon(Icons.Default.Email, null) },

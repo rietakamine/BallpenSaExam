@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -14,7 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.1"
+        versionName = "1.2"
 
         // Biggest single saving: OpenCV's native library is shipped once per ABI.
         // Nearly every phone from the last several years is arm64-v8a.
@@ -34,8 +35,6 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
-
-    // Drops translated strings that libraries bring in. Add your language if you need it.
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -69,6 +68,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
 
     implementation(platform(libs.androidx.compose.bom))
+    implementation(platform(libs.firebase.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
@@ -99,5 +99,15 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
+    implementation(libs.firebase.analytics)
+
+    // Optional account: login, Google Sheets (students), Firestore (subjects and exams)
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.google.id)
+    implementation(libs.play.services.auth)
+    implementation(libs.kotlinx.coroutines.play.services)
     testImplementation(libs.junit)
 }

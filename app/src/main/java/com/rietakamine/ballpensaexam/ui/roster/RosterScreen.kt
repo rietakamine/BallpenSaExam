@@ -41,6 +41,7 @@ private class StudentDialogState(val editing: StudentEntity?, val sectionIds: Se
 @Composable
 fun RosterScreen(
     onBack: () -> Unit,
+    onOpenCloudSync: () -> Unit = {},
     vm: RosterViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -103,6 +104,11 @@ fun RosterScreen(
                                     onClick = { importMenu = false; vm.syncSheet() },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Sync with my Google account…") },
+                                leadingIcon = { Icon(Icons.Default.Cloud, null) },
+                                onClick = { importMenu = false; onOpenCloudSync() },
+                            )
                             DropdownMenuItem(
                                 text = { Text(if (sheetLink.isBlank()) "Sync from Google Sheet…" else "Google Sheet link…") },
                                 leadingIcon = { Icon(Icons.Default.Link, null) },

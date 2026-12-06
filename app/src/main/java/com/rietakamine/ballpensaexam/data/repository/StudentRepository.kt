@@ -14,6 +14,7 @@ import com.rietakamine.ballpensaexam.data.export.StudentsCsv
 import com.rietakamine.ballpensaexam.data.export.StudentsXlsx
 import com.rietakamine.ballpensaexam.data.local.relation.SectionWithCount
 import com.rietakamine.ballpensaexam.data.local.relation.StudentWithSection
+import com.rietakamine.ballpensaexam.data.sync.SheetStudent
 import com.rietakamine.ballpensaexam.data.sync.SheetsLink
 import com.rietakamine.ballpensaexam.data.xlsx.XlsxReader
 import java.io.IOException
@@ -188,6 +189,28 @@ class StudentRepository(
             return bytes
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * Applies students that came from a Google Sheet through the account sync: added or updated by ID, and each one
+     * gets exactly the sections listed in the sheet (none = no section). Nobody is removed.
+     */
+    suspend fun upsertFromSheet(rows: List<SheetStudent>) {
+        val existing = students.getAll().associateBy { it.studentId }
+        val sectionIds = sections.getAll().associate { it.name.lowercase() to it.id }.toMutableMap()
+        for (p in rows) {
+            val old = existing[p.studentId]
+            val rowId = if (old != null) {
+                students.update(old.copy(name = p.name, email = p.email))
+                old.id
+            } else {
+                students.insert(StudentEntity(studentId = p.studentId, name = p.name, email = p.email))
+            }
+            val ids = p.sections.map { it.trim() }.filter { it.isNotEmpty() }.map { name ->
+                sectionIds.getOrPut(name.lowercase()) { sections.insert(ClassSectionEntity(name = name)) }
+            }.toSet()
+            setSections(rowId, ids)
         }
     }
 

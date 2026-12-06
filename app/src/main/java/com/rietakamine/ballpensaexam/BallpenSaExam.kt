@@ -11,5 +11,6 @@ class BallpenSaExam : Application() {
         super.onCreate()
         check(OpenCVLoader.initLocal()) { "OpenCV failed to load" }
         container = AppContainer(this)
+        container.syncCoordinator.start() // does nothing until someone signs in and turns auto-sync on
     }
 }
