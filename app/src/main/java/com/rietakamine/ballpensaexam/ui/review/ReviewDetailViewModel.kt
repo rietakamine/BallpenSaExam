@@ -85,6 +85,15 @@ class ReviewDetailViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Moves a verified scan back into the review queue. The paper, answers and score are kept. */
+    fun reviewAgain(onDone: () -> Unit = {}) {
+        val d = ui.value ?: return
+        viewModelScope.launch {
+            scanRepo.reviewAgain(d.scan.id)
+            onDone()
+        }
+    }
+
     /** Tapping the already-selected choice clears it back to blank. */
     fun setAnswer(question: Int, choice: Int) {
         val d = ui.value ?: return

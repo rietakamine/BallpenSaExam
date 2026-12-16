@@ -130,6 +130,7 @@ fun AppNavHost() {
             SendScreen(
                 onBack = nav::navigateUp,
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                onOpenScan = { nav.navigate(Routes.scanDetail(it)) },
             )
         }
         composable(Routes.SCAN, arguments = examArg) { entry ->

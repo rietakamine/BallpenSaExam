@@ -43,6 +43,9 @@ interface ScanDao {
     @Query("UPDATE scans SET status = 'VERIFIED' WHERE examId = :examId AND status = 'STAGED'")
     suspend fun verifyAllStaged(examId: Long)
 
+    @Query("UPDATE scans SET status = 'STAGED' WHERE id = :id")
+    suspend fun markStaged(id: Long)
+
     @Query("DELETE FROM scans WHERE examId = :examId AND status = 'STAGED'")
     suspend fun discardAllStaged(examId: Long)
 

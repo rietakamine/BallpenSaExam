@@ -82,6 +82,9 @@ class ScanRepository(
     }
 
     suspend fun verifyAll(examId: Long) = dao.verifyAllStaged(examId)
+    /** Puts a verified scan back in the review queue. Image, answers and score are untouched. */
+    suspend fun reviewAgain(id: Long) = dao.markStaged(id)
+
     suspend fun markEmailed(id: Long) = dao.markEmailed(id, System.currentTimeMillis())
 }
 

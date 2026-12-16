@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.rietakamine.ballpensaexam.domain.model.AnswerKey
 import com.rietakamine.ballpensaexam.domain.model.AnswerMark
+import com.rietakamine.ballpensaexam.domain.model.ScanStatus
 import com.rietakamine.ballpensaexam.omr.OmrConfig
 import com.rietakamine.ballpensaexam.omr.template.WarpGeometry
 import com.rietakamine.ballpensaexam.data.local.entity.choiceCount
@@ -33,6 +34,7 @@ import com.rietakamine.ballpensaexam.ui.AppViewModelProvider
 import com.rietakamine.ballpensaexam.ui.common.KeySetPicker
 import com.rietakamine.ballpensaexam.ui.common.ScoreBreakdown
 import java.io.File
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,9 +43,13 @@ fun ReviewDetailScreen(
     vm: ReviewDetailViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val detail by vm.ui.collectAsStateWithLifecycle()
+    val verified = detail?.scan?.status == ScanStatus.VERIFIED
     var tab by remember { mutableIntStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(detail?.student?.name ?: "Unknown student") },
@@ -51,8 +57,10 @@ fun ReviewDetailScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = { vm.markChecked(onBack) }) {
-                        Icon(Icons.Default.Check, "Mark as checked")
+                    if (!verified) {
+                        IconButton(onClick = { vm.markChecked(onBack) }) {
+                            Icon(Icons.Default.Check, "Mark as checked")
+                        }
                     }
                 },
             )
@@ -60,6 +68,24 @@ fun ReviewDetailScreen(
     ) { padding ->
         val d = detail ?: return@Scaffold
         Column(Modifier.padding(padding)) {
+            if (verified) {
+                Card(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Row(
+                        Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Verified", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = {
+                            vm.reviewAgain {
+                                scope.launch { snackbar.showSnackbar("Moved back to the review queue.") }
+                            }
+                        }) { Text("Review again") }
+                    }
+                }
+            }
             Text(
                 "Score ${d.scan.score}/${d.scan.maxScore}",
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
